@@ -14,6 +14,7 @@ All UI screenshots live in [`docs/screenshots/`](docs/screenshots/):
 
 | View | Preview |
 | :--- | :--- |
+| **Portal Sign-In (Live Frontend)** | ![Portal Sign-In](docs/screenshots/login.png) |
 | **Central Command Dashboard** | ![Central Command Dashboard](docs/screenshots/dashboard.png) |
 | **Hospital Network & Capacity** | ![Hospital Network Management](docs/screenshots/hospitals.png) |
 | **Ambulance Fleet Management** | ![Ambulance Fleet Management](docs/screenshots/ambulances.png) |
