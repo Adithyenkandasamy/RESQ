@@ -29,7 +29,6 @@ import {
   AlertCircle,
   RefreshCw,
   ArrowRight,
-  HeartPulse,
   ShieldAlert,
   Sparkles,
   ChevronDown,
@@ -45,6 +44,7 @@ function getNextAction(status: EmergencyStatus): {
     case 'CREATED':
     case 'MATCHING_IN_PROGRESS':
     case 'HOSPITAL_ASSIGNED':
+    case 'HOSPITAL_CONFIRMED':
     case 'DISPATCHED':
       return { targetStatus: 'EN_ROUTE_SCENE', label: 'Mark En Route to Scene' };
     case 'EN_ROUTE_SCENE':
@@ -80,17 +80,29 @@ export default function ActiveEmergencyScreen() {
   const [helperExpanded, setHelperExpanded] = useState(true);
 
   useEffect(() => {
-    if (activeEmergency?.id) {
+    if (!activeEmergency?.id) return;
+    let cancelled = false;
+    const loadFirstAid = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
       setLoadingFirstAid(true);
-      EmergenciesApi.getFirstAidGuidance(activeEmergency.id)
-        .then((data) => {
-          if (data && data.guidance_steps && data.guidance_steps.length > 0) {
-            setFirstAid(data);
-          }
-        })
-        .catch((err) => console.warn('Could not load first-aid guidance:', err))
-        .finally(() => setLoadingFirstAid(false));
-    }
+      try {
+        const data = await EmergenciesApi.getFirstAidGuidance(activeEmergency.id);
+        if (!cancelled && data && data.guidance_steps && data.guidance_steps.length > 0) {
+          setFirstAid(data);
+        }
+      } catch (err) {
+        console.warn('Could not load first-aid guidance:', err);
+      } finally {
+        if (!cancelled) {
+          setLoadingFirstAid(false);
+        }
+      }
+    };
+    void loadFirstAid();
+    return () => {
+      cancelled = true;
+    };
   }, [activeEmergency?.id]);
 
   if (!activeEmergency) {

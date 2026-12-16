@@ -4,6 +4,7 @@ export type EmergencyStatus =
   | 'CREATED'
   | 'MATCHING_IN_PROGRESS'
   | 'HOSPITAL_ASSIGNED'
+  | 'HOSPITAL_CONFIRMED'
   | 'DISPATCHED'
   | 'EN_ROUTE_SCENE'
   | 'ON_SCENE'

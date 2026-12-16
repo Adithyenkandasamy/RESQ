@@ -17,7 +17,6 @@ import { Colors } from '../../constants/colors';
 import { Spacing, BorderRadius, Shadows } from '../../constants/spacing';
 import { Typography } from '../../constants/typography';
 import {
-  User as UserIcon,
   Ambulance as AmbulanceIcon,
   Phone,
   Mail,
@@ -26,8 +25,6 @@ import {
   LogOut,
   RefreshCw,
   MapPin,
-  CheckCircle2,
-  AlertCircle,
 } from 'lucide-react-native';
 import { AmbulanceStatus } from '../../types/ambulance';
 

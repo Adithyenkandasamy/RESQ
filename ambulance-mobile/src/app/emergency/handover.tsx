@@ -19,10 +19,8 @@ import { Spacing, BorderRadius, Shadows } from '../../constants/spacing';
 import { Typography } from '../../constants/typography';
 import {
   Building2,
-  FileCheck2,
   Sparkles,
   CheckCircle2,
-  Clock,
 } from 'lucide-react-native';
 
 export default function HandoverScreen() {

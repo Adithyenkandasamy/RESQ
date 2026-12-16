@@ -72,7 +72,7 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   useEffect(() => {
     if (user && ambulance) {
-      refreshActiveEmergency();
+      void Promise.resolve().then(() => refreshActiveEmergency());
     }
   }, [user, ambulance, refreshActiveEmergency]);
 
@@ -170,17 +170,20 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [refreshActiveEmergency]);
 
+  const activeEmergencyId = activeEmergency?.id;
+  const confirmedHospitalId = activeEmergency?.confirmed_hospital_id;
+
   // Polling fallback: only active when disconnected from Socket.IO
   useEffect(() => {
-    if (!activeEmergency) return;
-    if (activeEmergency.confirmed_hospital_id) return;
+    if (!activeEmergencyId) return;
+    if (confirmedHospitalId) return;
     if (socketService.connected) return;
 
     const interval = setInterval(() => {
       refreshActiveEmergency();
     }, 15000);
     return () => clearInterval(interval);
-  }, [activeEmergency?.id, activeEmergency?.confirmed_hospital_id, refreshActiveEmergency]);
+  }, [activeEmergencyId, confirmedHospitalId, refreshActiveEmergency]);
 
   const createEmergency = async (payload: EmergencyCreatePayload): Promise<Emergency> => {
     setIsLoading(true);

@@ -1,4 +1,3 @@
-import { NativeModules } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 // Safely obtain Audio module without crashing if ExponentAV native module is missing in Expo Go.

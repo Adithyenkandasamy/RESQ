@@ -30,7 +30,6 @@ import {
   Building2,
   MapPin,
   RefreshCw,
-  Navigation,
 } from 'lucide-react-native';
 
 export default function HomeScreen() {
@@ -70,7 +69,7 @@ export default function HomeScreen() {
   }, []);
 
   useEffect(() => {
-    refreshGps();
+    void Promise.resolve().then(() => refreshGps());
     // Start continuous location tracking while in duty
     LocationService.startLiveTracking((coords) => {
       setCurrentGps(coords);
@@ -199,6 +198,7 @@ export default function HomeScreen() {
               <StatusBadge
                 label={activeEmergency.status.replace(/_/g, ' ')}
                 type={
+                  activeEmergency.status === 'HOSPITAL_CONFIRMED' ||
                   activeEmergency.status === 'HOSPITAL_ASSIGNED'
                     ? 'success'
                     : activeEmergency.status === 'CREATED'

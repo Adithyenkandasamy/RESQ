@@ -300,6 +300,7 @@ async def update_hospital_availability(
     session: AsyncSession = Depends(get_db_session),
 ) -> HospitalResponse:
     """Update explicitly reported capacity data for the caller's assigned hospital."""
+    hospital: Hospital | None = None
     if current_user.hospital_id is None:
         first_hosp = (await session.execute(select(Hospital).limit(1))).scalar_one_or_none()
         if first_hosp is not None:

@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { Colors } from '../constants/colors';
-import { BorderRadius, Spacing } from '../constants/spacing';
+import { BorderRadius } from '../constants/spacing';
 import { Typography } from '../constants/typography';
 
 export type StatusType = 'success' | 'warning' | 'error' | 'info' | 'neutral';

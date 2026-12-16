@@ -23,12 +23,10 @@ import { Spacing, BorderRadius, Shadows } from '../../constants/spacing';
 import { Typography } from '../../constants/typography';
 import {
   AlertTriangle,
-  Clock,
   MapPin,
   Flame,
   ArrowRight,
   ShieldCheck,
-  Building2,
 } from 'lucide-react-native';
 
 export default function EmergenciesScreen() {
@@ -42,8 +40,8 @@ export default function EmergenciesScreen() {
 
   const fetchList = async () => {
     try {
-      setError(null);
       const res = await EmergenciesApi.getEmergencies(1, 30);
+      setError(null);
       setEmergencies(res.items);
     } catch (e: any) {
       setError(e.message || 'Failed to load emergencies.');
@@ -54,7 +52,7 @@ export default function EmergenciesScreen() {
   };
 
   useEffect(() => {
-    fetchList();
+    void Promise.resolve().then(() => fetchList());
   }, []);
 
   const onRefresh = () => {

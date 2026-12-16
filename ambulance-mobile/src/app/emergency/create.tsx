@@ -72,10 +72,6 @@ export default function CreateEmergencyScreen() {
       : 'Acquiring GPS...'
   );
 
-  useEffect(() => {
-    fetchCurrentGPS();
-  }, []);
-
   const fetchCurrentGPS = async () => {
     setGpsLoading(true);
     try {
@@ -97,6 +93,29 @@ export default function CreateEmergencyScreen() {
       setGpsLoading(false);
     }
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    LocationService.getCurrentLocation()
+      .then((loc) => {
+        if (cancelled) return;
+        if (loc && LocationService.isValidCoordinate(loc.latitude, loc.longitude)) {
+          setAmbulanceLat(loc.latitude);
+          setAmbulanceLng(loc.longitude);
+          setSceneLat(loc.latitude);
+          setSceneLng(loc.longitude);
+          setLocationLabel(`${loc.latitude.toFixed(4)}, ${loc.longitude.toFixed(4)}`);
+        } else {
+          setLocationLabel('GPS signal unavailable');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLocationLabel('GPS signal unavailable');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleToggleSceneLocation = (atAmbulance: boolean) => {
     setIncidentAtAmbulanceLocation(atAmbulance);
@@ -193,9 +212,6 @@ export default function CreateEmergencyScreen() {
     try {
       const finalLat = incidentAtAmbulanceLocation ? sceneLat : sceneLat;
       const finalLng = incidentAtAmbulanceLocation ? sceneLng : sceneLng;
-      const sceneDesc = incidentAtAmbulanceLocation
-        ? (sceneAddress.trim() ? `${sceneAddress.trim()} (at unit GPS)` : `Scene @ ${locationLabel}`)
-        : (sceneAddress.trim() || 'Field Emergency Scene');
 
       const narrative = patientCondition.trim() || 'Immediate patient triage intake';
 

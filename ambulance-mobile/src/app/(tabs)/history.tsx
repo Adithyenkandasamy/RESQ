@@ -5,7 +5,6 @@ import {
   FlatList,
   StyleSheet,
   RefreshControl,
-  TouchableOpacity,
 } from 'react-native';
 import { EmergenciesApi } from '../../api/emergencies';
 import { Emergency } from '../../types/emergency';
@@ -17,7 +16,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { Colors } from '../../constants/colors';
 import { Spacing, BorderRadius, Shadows } from '../../constants/spacing';
 import { Typography } from '../../constants/typography';
-import { Clock, CheckCircle2, Building2, MapPin, HeartPulse } from 'lucide-react-native';
+import { Clock, Building2, MapPin, HeartPulse } from 'lucide-react-native';
 
 export default function HistoryScreen() {
   const [historyItems, setHistoryItems] = useState<Emergency[]>([]);
@@ -27,8 +26,8 @@ export default function HistoryScreen() {
 
   const fetchHistory = async () => {
     try {
-      setError(null);
       const res = await EmergenciesApi.getEmergencies(1, 50);
+      setError(null);
       // Prioritize completed incidents and resolved handovers
       const completedOnly = res.items.filter(
         (e) => e.status === 'HANDOVER_COMPLETED' || e.status === 'CANCELLED' || e.status === 'AT_HOSPITAL'
@@ -44,7 +43,7 @@ export default function HistoryScreen() {
   };
 
   useEffect(() => {
-    fetchHistory();
+    void Promise.resolve().then(() => fetchHistory());
   }, []);
 
   const onRefresh = () => {

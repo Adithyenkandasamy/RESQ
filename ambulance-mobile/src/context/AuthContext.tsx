@@ -66,7 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setOnUnauthorized(() => {
       logout();
     });
-    refreshProfile();
+    void Promise.resolve().then(() => refreshProfile());
   }, [logout, refreshProfile]);
 
   const login = async (credentials: LoginPayload) => {

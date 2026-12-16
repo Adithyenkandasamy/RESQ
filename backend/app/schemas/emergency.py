@@ -114,8 +114,7 @@ class EmergencyStatusUpdate(BaseModel):
     def normalize_fields(cls, data: Any) -> Any:
         if isinstance(data, dict) and "reason" not in data and "notes" in data:
             data["reason"] = data["notes"]
-
-            return data
+        return data
 
 
 class EmergencyResponse(BaseModel):

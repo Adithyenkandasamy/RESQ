@@ -6,7 +6,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
-  ActivityIndicator,
 } from 'react-native';
 import { useEmergency } from '../../context/EmergencyContext';
 import { EmergenciesApi } from '../../api/emergencies';
@@ -23,7 +22,6 @@ import {
   Play,
   UploadCloud,
   CheckCircle2,
-  AlertTriangle,
   Bot,
   ShieldAlert,
 } from 'lucide-react-native';
@@ -207,7 +205,7 @@ export default function AIAssessmentScreen() {
               <StatusBadge label="SPEECH-TO-TEXT" type="info" />
             </View>
             <View style={styles.transcriptBox}>
-              <Text style={styles.transcriptText}>"{transcription}"</Text>
+              <Text style={styles.transcriptText}>&ldquo;{transcription}&rdquo;</Text>
             </View>
           </View>
         )}

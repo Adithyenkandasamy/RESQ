@@ -6,7 +6,7 @@ export interface ApiErrorDetail {
 
 export interface ApiErrorResponse {
   error?: ApiErrorDetail;
-  detail?: string | Array<{ msg: string; loc?: string[] }>;
+  detail?: string | { msg: string; loc?: string[] }[];
   message?: string;
 }
 
