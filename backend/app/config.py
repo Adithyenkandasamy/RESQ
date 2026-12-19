@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     AI_REQUEST_TIMEOUT_SECONDS: float = 30.0
     MAX_AUDIO_UPLOAD_BYTES: int = 26214400  # 25 MB
 
+    # ── Media Storage (Cloudinary signed uploads) ────────────────
+    CLOUDINARY_CLOUD_NAME: str = ""
+    CLOUDINARY_API_KEY: str = ""
+    CLOUDINARY_API_SECRET: str = ""
+    MAX_IMAGE_UPLOAD_BYTES: int = 10485760  # 10 MB
+
     # ── Dispatch & Matching ──────────────────────────────────────
     HOSPITAL_RESPONSE_TIMEOUT_SECONDS: int = 120
     HOSPITAL_MATCH_SEARCH_RADIUS_KM: float = 50.0

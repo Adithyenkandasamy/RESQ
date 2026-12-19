@@ -355,10 +355,11 @@ async def create_public_emergency(
     session.add(
         EmergencyHistory(
             emergency_id=emergency.id,
-            actor_id=citizen_user.id,
+            actor_user_id=citizen_user.id,
+            event_type="CITIZEN_SOS_CREATED",
             previous_status=None,
             new_status=EmergencyStatus.CREATED.value,
-            notes="Citizen SOS emergency request submitted",
+            details={"notes": "Citizen SOS emergency request submitted"},
         )
     )
     await session.commit()
@@ -412,6 +413,59 @@ async def get_public_emergency_status(
         else None,
         "created_at": emergency.created_at.isoformat(),
         "updated_at": emergency.updated_at.isoformat(),
+    }
+
+
+@router.get(
+    "/{emergency_id}/media/upload-signature",
+    summary="Generate a signed Cloudinary upload payload for patient images",
+)
+async def get_media_upload_signature(
+    emergency_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
+    """Return short-lived Cloudinary signature without exposing the API secret."""
+    if current_user.role not in {UserRole.AMBULANCE_CREW, UserRole.ADMIN}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only ambulance crew or admins may request media upload signatures.",
+        )
+    emergency = await session.get(Emergency, emergency_id)
+    if emergency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emergency not found.",
+        )
+
+    settings = get_settings()
+    if (
+        not settings.CLOUDINARY_CLOUD_NAME
+        or not settings.CLOUDINARY_API_KEY
+        or not settings.CLOUDINARY_API_SECRET
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Cloudinary media uploads are not configured on this server.",
+        )
+
+    import hashlib
+
+    timestamp = int(datetime.now(timezone.utc).timestamp())
+    folder = f"resq/emergencies/{emergency_id}"
+    params_to_sign = f"folder={folder}&timestamp={timestamp}"
+    signature = hashlib.sha1(
+        f"{params_to_sign}{settings.CLOUDINARY_API_SECRET}".encode()
+    ).hexdigest()
+
+    return {
+        "cloud_name": settings.CLOUDINARY_CLOUD_NAME,
+        "api_key": settings.CLOUDINARY_API_KEY,
+        "timestamp": timestamp,
+        "folder": folder,
+        "signature": signature,
+        "max_bytes": settings.MAX_IMAGE_UPLOAD_BYTES,
+        "allowed_formats": ["jpg", "jpeg", "png", "webp"],
     }
 
 
