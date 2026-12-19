@@ -10,7 +10,7 @@ services:
       - ./backend/.env
     environment:
       APP_ENV: development
-      CORS_ORIGINS: "http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:8081"
+      CORS_ORIGINS: "http://localhost:3001,http://localhost:3002,http://localhost:8081,http://localhost:8082"
     healthcheck:
       test:
         [
@@ -59,15 +59,18 @@ services:
       - resq-net
     restart: unless-stopped
 
-  citizen:
+  citizen-mobile:
     build:
-      context: ./citizen
+      context: ./citizen-mobile
       dockerfile: Dockerfile
-      args:
-        VITE_API_URL: ""
-    container_name: resq-citizen
+    container_name: resq-citizen-expo
     ports:
-      - "3003:80"
+      - "8081:8081"
+    environment:
+      REACT_NATIVE_PACKAGER_HOSTNAME: ${EXPO_HOST:-localhost}
+      EXPO_PUBLIC_API_BASE_URL: http://${EXPO_HOST:-localhost}:8000
+    stdin_open: true
+    tty: true
     depends_on:
       backend:
         condition: service_healthy
@@ -75,15 +78,18 @@ services:
       - resq-net
     restart: unless-stopped
 
-  ambulance:
+  ambulance-mobile:
     build:
       context: ./ambulance-mobile
       dockerfile: Dockerfile
-      args:
-        EXPO_PUBLIC_API_BASE_URL: ""
-    container_name: resq-ambulance
+    container_name: resq-ambulance-expo
     ports:
-      - "8081:80"
+      - "8082:8082"
+    environment:
+      REACT_NATIVE_PACKAGER_HOSTNAME: ${EXPO_HOST:-localhost}
+      EXPO_PUBLIC_API_BASE_URL: http://${EXPO_HOST:-localhost}:8000
+    stdin_open: true
+    tty: true
     depends_on:
       backend:
         condition: service_healthy
