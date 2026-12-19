@@ -78,6 +78,21 @@ export function listAdminAmbulances(params?: {
   return apiGet<AdminAmbulance[]>("/api/v1/admin/ambulances", { params });
 }
 
+export function createAdminAmbulance(payload: {
+  registration_identifier: string;
+  contact_number?: string;
+  operational_status?: string;
+}): Promise<AdminAmbulance> {
+  return apiPost<AdminAmbulance>("/api/v1/admin/ambulances", payload);
+}
+
+export function updateAdminAmbulance(
+  ambulanceId: string,
+  payload: { operational_status?: string; contact_number?: string }
+): Promise<AdminAmbulance> {
+  return apiPatch<AdminAmbulance>(`/api/v1/admin/ambulances/${ambulanceId}`, payload);
+}
+
 export function approveAdminAmbulance(ambulanceId: string): Promise<AdminAmbulance> {
   return apiPost<AdminAmbulance>(`/api/v1/admin/ambulances/${ambulanceId}/approve`);
 }

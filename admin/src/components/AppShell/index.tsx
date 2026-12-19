@@ -90,10 +90,10 @@ function SideNavItem({ item, collapsed }: { item: NavItem; collapsed: boolean })
       end={item.end}
       className={({ isActive }) =>
         cn(
-          "flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          "flex items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
           isActive
-            ? "bg-primary text-white"
-            : "text-navy-secondary hover:bg-surface-container hover:text-navy"
+            ? "bg-emerald-600 text-white shadow-sm"
+            : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
         )
       }
     >
@@ -119,27 +119,32 @@ function Sidebar({
   return (
     <aside
       className={cn(
-        "flex h-screen flex-col border-r border-outline-variant bg-white transition-all duration-200",
-        collapsed ? "w-[56px]" : "w-[220px]"
+        "flex h-screen flex-col border-r border-zinc-800 bg-zinc-950 text-white transition-all duration-200",
+        collapsed ? "w-[56px]" : "w-[228px]"
       )}
     >
       {/* Logo / branding */}
-      <div className="flex h-14 items-center border-b border-outline-variant px-3 shrink-0">
+      <div className="flex h-14 items-center border-b border-zinc-800 px-3 shrink-0">
         {!collapsed && (
           <Link
             to="/"
-            className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+            className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded bg-primary text-white text-[11px] font-bold shrink-0">
+            <span className="flex h-7 w-7 items-center justify-center rounded bg-emerald-600 text-white text-[11px] font-bold shrink-0">
               R
             </span>
-            <span className="text-[15px] font-semibold text-navy tracking-tight">
-              RESQ
-            </span>
+            <div className="leading-tight">
+              <span className="text-[14px] font-semibold text-white tracking-tight block">
+                RESQ
+              </span>
+              <span className="text-[10px] font-medium text-emerald-400 uppercase tracking-wider block">
+                Command Center
+              </span>
+            </div>
           </Link>
         )}
         {collapsed && (
-          <span className="mx-auto flex h-7 w-7 items-center justify-center rounded bg-primary text-white text-[11px] font-bold">
+          <span className="mx-auto flex h-7 w-7 items-center justify-center rounded bg-emerald-600 text-white text-[11px] font-bold">
             R
           </span>
         )}
@@ -148,7 +153,7 @@ function Sidebar({
       {/* Nav items */}
       <nav
         aria-label="Main navigation"
-        className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5"
+        className="flex-1 overflow-y-auto px-2 py-3 space-y-1"
       >
         {navItems.map((item) => (
           <SideNavItem key={item.to} item={item} collapsed={collapsed} />
@@ -156,11 +161,11 @@ function Sidebar({
       </nav>
 
       {/* User section + collapse toggle */}
-      <div className="shrink-0 border-t border-outline-variant px-2 py-2 space-y-1">
+      <div className="shrink-0 border-t border-zinc-800 px-2 py-2 space-y-1">
         {!collapsed && user && (
-          <div className="px-2 py-1.5 rounded-md">
-            <p className="text-[12px] font-medium text-navy truncate">{user.email}</p>
-            <p className="text-[11px] text-navy-secondary capitalize">
+          <div className="px-2 py-1.5 rounded-md bg-zinc-900">
+            <p className="text-[12px] font-medium text-white truncate">{user.email}</p>
+            <p className="text-[11px] text-emerald-400 capitalize">
               {user.role.replace("_", " ").toLowerCase()}
             </p>
           </div>
@@ -170,7 +175,7 @@ function Sidebar({
           onClick={() => logout()}
           title="Log out"
           className={cn(
-            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium text-navy-secondary hover:bg-surface-container hover:text-[#ba1a1a] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-red-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             collapsed && "justify-center"
           )}
         >
@@ -183,7 +188,7 @@ function Sidebar({
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
           className={cn(
-            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium text-navy-secondary hover:bg-surface-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500",
             collapsed && "justify-center"
           )}
         >
@@ -201,33 +206,64 @@ function Sidebar({
 
 function TopBar({
   onMenuClick,
-  pageTitle,
 }: {
   onMenuClick: () => void;
   pageTitle?: string;
 }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const [searchText, setSearchText] = useState("");
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchText.trim();
+    if (!q) return;
+    if (q.toUpperCase().startsWith("AMB")) {
+      navigate("/admin/ambulances");
+    } else if (q.toLowerCase().includes("hosp")) {
+      navigate("/admin/hospitals");
+    } else if (q.includes("@")) {
+      navigate("/admin/users");
+    } else {
+      navigate("/admin/emergencies");
+    }
+  };
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-outline-variant bg-white px-4">
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-zinc-200 bg-white px-4">
       {/* Mobile hamburger */}
       <button
         type="button"
-        className="sm:hidden rounded p-1 text-navy-secondary hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        className="sm:hidden rounded p-1 text-zinc-700 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         onClick={onMenuClick}
         aria-label="Open menu"
       >
         <MenuIcon />
       </button>
 
-      <div className="flex-1" />
+      {/* Global Search */}
+      <form onSubmit={handleSearch} className="flex-1 max-w-md">
+        <input
+          type="search"
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="Search cases, ambulances, hospitals, or emails…"
+          aria-label="Global search"
+          className="h-9 w-full rounded-md border border-zinc-200 bg-zinc-50 px-3 text-[13px] text-zinc-900 placeholder:text-zinc-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+        />
+      </form>
+
+      <div className="hidden md:flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+        System Operational
+      </div>
 
       {user && (
         <div className="flex items-center gap-2">
-          <span className="text-[12px] text-navy-secondary hidden sm:block">
+          <span className="text-[12px] text-zinc-600 hidden sm:block">
             {user.email}
           </span>
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-white text-[11px] font-bold uppercase">
+          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-900 text-emerald-400 text-[11px] font-bold uppercase">
             {user.email.charAt(0)}
           </span>
         </div>

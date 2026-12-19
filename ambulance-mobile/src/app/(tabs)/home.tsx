@@ -87,11 +87,21 @@ export default function HomeScreen() {
     setRefreshing(false);
   };
 
-  const isAvailable = ambulance?.operational_status === 'AVAILABLE';
+  const isBusy = Boolean(activeEmergency) || ambulance?.operational_status === 'BUSY';
+  const isAvailable = !isBusy && ambulance?.operational_status === 'AVAILABLE';
 
+  // Driver manually toggles only AVAILABLE <-> OUT_OF_SERVICE.
+  // BUSY is system-derived automatically when a case is accepted.
   const toggleAvailability = async () => {
     if (!ambulance) return;
-    const nextStatus = isAvailable ? 'BUSY' : 'AVAILABLE';
+    if (activeEmergency) {
+      Alert.alert(
+        'Active Case in Progress',
+        'Status is automatically Busy while you have an active emergency. Complete handover to return to Available.'
+      );
+      return;
+    }
+    const nextStatus = isAvailable ? 'OUT_OF_SERVICE' : 'AVAILABLE';
     await updateAvailability(nextStatus);
   };
 
@@ -99,11 +109,11 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Safe Area Top Header */}
+      {/* Safe Area Top Header (Dark Navy High-Visibility) */}
       <View style={[styles.header, { paddingTop: safeTop + 10 }]}>
         <View style={styles.headerLeft}>
           <View style={styles.unitBadge}>
-            <AmbulanceIcon size={18} color={Colors.primaryBlue} />
+            <AmbulanceIcon size={18} color="#22C55E" />
             <Text style={styles.unitText}>
               {ambulance ? ambulance.registration_identifier : 'Unit Loading...'}
             </Text>
@@ -114,18 +124,32 @@ export default function HomeScreen() {
         </View>
 
         <TouchableOpacity
-          style={[styles.statusToggle, isAvailable ? styles.statusAvail : styles.statusBusy]}
+          style={[
+            styles.statusToggle,
+            isAvailable
+              ? styles.statusAvail
+              : isBusy
+              ? styles.statusBusy
+              : { backgroundColor: '#1E293B', borderColor: '#475569', borderWidth: 1 },
+          ]}
           onPress={toggleAvailability}
           activeOpacity={0.8}
         >
-          <Radio size={13} color={isAvailable ? Colors.medicalGreen : Colors.warning} />
+          <Radio
+            size={13}
+            color={isAvailable ? '#22C55E' : isBusy ? '#F59E0B' : '#94A3B8'}
+          />
           <Text
             style={[
               styles.statusToggleText,
-              { color: isAvailable ? Colors.medicalGreen : Colors.warning },
+              { color: isAvailable ? '#22C55E' : isBusy ? '#F59E0B' : '#E2E8F0' },
             ]}
           >
-            {ambulance?.operational_status || 'UNKNOWN'}
+            {isBusy
+              ? 'BUSY (AUTO)'
+              : isAvailable
+              ? 'AVAILABLE'
+              : 'OUT OF SERVICE'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -360,7 +384,7 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.mainBackground,
+    backgroundColor: '#0B1220',
   },
   header: {
     flexDirection: 'row',
@@ -368,9 +392,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Spacing.base,
     paddingBottom: Spacing.sm,
-    backgroundColor: Colors.cardBackground,
+    backgroundColor: '#0F172A',
     borderBottomWidth: 1,
-    borderBottomColor: Colors.borders,
+    borderBottomColor: '#1E293B',
   },
   headerLeft: {
     flex: 1,
@@ -383,12 +407,12 @@ const styles = StyleSheet.create({
   unitText: {
     ...Typography.h3,
     fontSize: 16,
-    color: Colors.darkNavy,
+    color: '#F8FAFC',
     marginLeft: 6,
   },
   crewEmail: {
     ...Typography.caption,
-    color: Colors.secondaryText,
+    color: '#94A3B8',
     marginTop: 1,
   },
   statusToggle: {
@@ -401,12 +425,12 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   statusAvail: {
-    backgroundColor: Colors.lightGreen,
-    borderColor: 'rgba(22, 163, 74, 0.3)',
+    backgroundColor: 'rgba(22, 163, 74, 0.16)',
+    borderColor: 'rgba(34, 197, 94, 0.45)',
   },
   statusBusy: {
-    backgroundColor: '#FFFBEB',
-    borderColor: 'rgba(217, 119, 6, 0.3)',
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderColor: 'rgba(245, 158, 11, 0.45)',
   },
   statusToggleText: {
     ...Typography.caption,
@@ -418,14 +442,13 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xxl,
   },
   gpsCard: {
-    backgroundColor: Colors.cardBackground,
+    backgroundColor: '#111B2E',
     borderRadius: BorderRadius.md,
     paddingVertical: Spacing.sm,
     paddingHorizontal: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.borders,
+    borderColor: '#1E293B',
     marginBottom: Spacing.md,
-    ...Shadows.subtle,
   },
   gpsRow: {
     flexDirection: 'row',
@@ -444,12 +467,12 @@ const styles = StyleSheet.create({
   },
   gpsLabel: {
     ...Typography.caption,
-    color: Colors.secondaryText,
+    color: '#94A3B8',
     fontWeight: '600',
   },
   gpsStatusValue: {
     ...Typography.caption,
-    color: Colors.darkNavy,
+    color: '#22C55E',
     fontWeight: '700',
   },
   gpsRefreshBtn: {
@@ -459,7 +482,7 @@ const styles = StyleSheet.create({
   },
   gpsRefreshText: {
     ...Typography.caption,
-    color: Colors.primaryBlue,
+    color: '#60A5FA',
     fontWeight: '700',
   },
   gpsCoordsRow: {
@@ -471,22 +494,21 @@ const styles = StyleSheet.create({
   coordsText: {
     ...Typography.caption,
     fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    color: Colors.primaryText,
+    color: '#E2E8F0',
     fontSize: 11,
   },
   syncTimestampText: {
     ...Typography.caption,
-    color: Colors.secondaryText,
+    color: '#94A3B8',
     fontSize: 10,
   },
   activeCard: {
-    backgroundColor: Colors.cardBackground,
+    backgroundColor: '#111B2E',
     borderRadius: BorderRadius.lg,
     padding: Spacing.base,
     borderWidth: 1.5,
-    borderColor: Colors.primaryBlue,
+    borderColor: '#22C55E',
     marginBottom: Spacing.lg,
-    ...Shadows.card,
   },
   cardHeaderRow: {
     flexDirection: 'row',

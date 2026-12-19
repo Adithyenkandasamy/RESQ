@@ -109,30 +109,36 @@ export function HospitalProfile() {
                 Operational Intake Status
               </h2>
               <p className="text-xs text-navy-secondary">
-                Setting your status to DIVERTING temporarily routes incoming emergencies to other emergency facilities in the system.
+                Choose your facility&apos;s current operational status. Temporarily Unavailable routes new emergencies to other verified hospitals.
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
                 {[
-                  { key: "OPEN", label: "OPEN FOR ADMISSIONS", desc: "Accepting inbound emergency patients and ambulances" },
-                  { key: "AT_CAPACITY", label: "AT CAPACITY", desc: "ICU / Emergency department near limit" },
-                  { key: "DIVERTING", label: "DIVERTING (OVERLOAD)", desc: "Divert non-critical emergencies to other facilities" },
+                  { key: "OPEN", label: "Open", badge: "AVAILABLE", dot: "bg-[#16A34A]", desc: "Accepting inbound emergency patients and ambulances" },
+                  { key: "AT_CAPACITY", label: "Limited Capacity", badge: "LIMITED", dot: "bg-[#D97706]", desc: "Accepting critical cases with constrained resources" },
+                  { key: "DIVERTING", label: "Temporarily Unavailable", badge: "UNAVAILABLE", dot: "bg-[#ba1a1a]", desc: "Temporarily divert new emergencies to other facilities" },
                 ].map((s) => (
                   <button
                     key={s.key}
                     type="button"
                     onClick={() => setOperationalStatus(s.key)}
-                    className={`flex-1 min-w-[200px] text-left rounded-md p-3 border text-xs transition-all ${
+                    className={`flex-1 min-w-[200px] text-left rounded-md p-3.5 border text-xs transition-all ${
                       operationalStatus === s.key
                         ? s.key === "OPEN"
-                          ? "border-[#16A34A] bg-[#DCFCE7]/40 text-[#16A34A]"
+                          ? "border-[#16A34A] bg-[#DCFCE7]/40 text-[#15803D]"
                           : s.key === "AT_CAPACITY"
-                          ? "border-[#D97706] bg-[#FEF3C7]/40 text-[#D97706]"
+                          ? "border-[#D97706] bg-[#FEF3C7]/40 text-[#B45309]"
                           : "border-[#ba1a1a] bg-[#FEE2E2]/40 text-[#ba1a1a]"
                         : "border-outline-variant bg-surface text-navy-secondary hover:bg-surface-container"
                     }`}
                   >
-                    <span className="font-bold block">{s.label}</span>
-                    <span className="text-[11px] opacity-80 mt-1 block">{s.desc}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[13px]">{s.label}</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold">
+                        <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+                        {s.badge}
+                      </span>
+                    </div>
+                    <span className="text-[11px] opacity-85 mt-1.5 block">{s.desc}</span>
                   </button>
                 ))}
               </div>
