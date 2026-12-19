@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -502,13 +502,14 @@ async def update_admin_user(
 @router.delete(
     "/users/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
     summary="Delete a user account",
 )
 async def delete_admin_user(
     user_id: uuid.UUID,
     session: AsyncSession = Depends(get_db_session),
     current_admin: User = Depends(require_roles(UserRole.ADMIN)),
-) -> None:
+) -> Response:
     """Delete a user account, refusing self-delete or records linked to emergencies."""
     from sqlalchemy.exc import IntegrityError
 
@@ -532,6 +533,7 @@ async def delete_admin_user(
             status_code=status.HTTP_409_CONFLICT,
             detail="This user is linked to historical emergency records and cannot be deleted. Deactivate the account instead.",
         ) from None
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── Admin Emergency Monitoring ───────────────────────────────────────

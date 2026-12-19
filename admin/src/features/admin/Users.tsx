@@ -5,7 +5,14 @@ import { PageHeader } from "../../components/PageHeader";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { SkeletonCard } from "../../components/Skeleton";
-import { listAdminUsers, updateAdminUser, type AdminUser } from "../../api/admin";
+import {
+  createAdminUser,
+  deleteAdminUser,
+  listAdminUsers,
+  updateAdminUser,
+  type AdminUser,
+} from "../../api/admin";
+import { extractErrorMessage } from "../../api/client";
 
 const ROLE_TABS = [
   { key: "CITIZEN", label: "Common People" },
@@ -18,23 +25,104 @@ export function AdminUsers() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<string>("CITIZEN");
   const [search, setSearch] = useState("");
-  const [pendingAction, setPendingAction] = useState<AdminUser | null>(null);
-  const [reason, setReason] = useState("");
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  const [showCreate, setShowCreate] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<string>("CITIZEN");
+
+  const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [editEmail, setEditEmail] = useState("");
+  const [editRole, setEditRole] = useState<string>("CITIZEN");
+  const [editPassword, setEditPassword] = useState("");
+
+  const [pendingToggle, setPendingToggle] = useState<AdminUser | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "users", activeTab],
     queryFn: () => listAdminUsers({ role: activeTab }),
   });
 
+  const invalidateUsers = () =>
+    queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      createAdminUser({
+        email: newEmail.trim(),
+        password: newPassword,
+        role: newRole,
+        is_active: true,
+      }),
+    onSuccess: () => {
+      invalidateUsers();
+      setShowCreate(false);
+      setNewEmail("");
+      setNewPassword("");
+      setErrorBanner(null);
+    },
+    onError: (err) => setErrorBanner(extractErrorMessage(err)),
+  });
+
+  const editMutation = useMutation({
+    mutationFn: () => {
+      if (!editing) throw new Error("No user selected");
+      return updateAdminUser(editing.id, {
+        email: editEmail.trim() || undefined,
+        role: editRole,
+        password: editPassword.trim() || undefined,
+      });
+    },
+    onSuccess: () => {
+      invalidateUsers();
+      setEditing(null);
+      setEditPassword("");
+      setErrorBanner(null);
+    },
+    onError: (err) => setErrorBanner(extractErrorMessage(err)),
+  });
+
   const toggleActive = useMutation({
     mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
       updateAdminUser(id, { is_active }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
-      setPendingAction(null);
-      setReason("");
+      invalidateUsers();
+      setPendingToggle(null);
+      setErrorBanner(null);
+    },
+    onError: (err) => setErrorBanner(extractErrorMessage(err)),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteAdminUser(id),
+    onSuccess: () => {
+      invalidateUsers();
+      setPendingDelete(null);
+      setErrorBanner(null);
+    },
+    onError: (err) => {
+      setPendingDelete(null);
+      setErrorBanner(extractErrorMessage(err));
     },
   });
+
+  const openCreateModal = () => {
+    setNewRole(activeTab);
+    setNewEmail("");
+    setNewPassword("");
+    setErrorBanner(null);
+    setShowCreate(true);
+  };
+
+  const openEditModal = (u: AdminUser) => {
+    setEditing(u);
+    setEditEmail(u.email);
+    setEditRole(u.role);
+    setEditPassword("");
+    setErrorBanner(null);
+  };
 
   const filtered = (data || []).filter((u) =>
     search.trim()
@@ -49,17 +137,41 @@ export function AdminUsers() {
           title="Users"
           subtitle="Database-backed account management by role"
           actions={
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by email..."
-              className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 focus:border-emerald-600 focus:outline-none"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter by email..."
+                className="h-9 rounded-md border border-zinc-200 bg-white px-3 text-[13px] text-zinc-900 focus:border-emerald-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="h-9 rounded-md bg-emerald-600 px-3.5 text-[13px] font-semibold text-white hover:bg-emerald-700"
+              >
+                + Add User
+              </button>
+            </div>
           }
         />
 
-        {/* Role-Separated Tabs */}
+        {errorBanner && (
+          <div
+            role="alert"
+            className="flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] font-medium text-red-700"
+          >
+            <span>{errorBanner}</span>
+            <button
+              type="button"
+              onClick={() => setErrorBanner(null)}
+              className="text-xs font-bold underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         <div
           role="tablist"
           aria-label="User role tabs"
@@ -104,15 +216,13 @@ export function AdminUsers() {
                   <th className="px-4 py-3">Role</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Created</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200">
                 {filtered.map((u) => (
                   <tr key={u.id} className="hover:bg-zinc-50">
-                    <td className="px-4 py-3 font-medium text-zinc-900">
-                      {u.email}
-                    </td>
+                    <td className="px-4 py-3 font-medium text-zinc-900">{u.email}</td>
                     <td className="px-4 py-3 text-zinc-600">{u.role}</td>
                     <td className="px-4 py-3">
                       <span
@@ -134,17 +244,33 @@ export function AdminUsers() {
                       {new Date(u.created_at).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setPendingAction(u)}
-                        className={`rounded-md border px-2.5 py-1 text-[12px] font-semibold transition-colors ${
-                          u.is_active
-                            ? "border-red-200 text-red-700 hover:bg-red-50"
-                            : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                        }`}
-                      >
-                        {u.is_active ? "Deactivate" : "Activate"}
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(u)}
+                          className="rounded-md border border-zinc-200 px-2.5 py-1 text-[12px] font-semibold text-zinc-800 hover:bg-zinc-100"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingToggle(u)}
+                          className={`rounded-md border px-2.5 py-1 text-[12px] font-semibold transition-colors ${
+                            u.is_active
+                              ? "border-amber-200 text-amber-700 hover:bg-amber-50"
+                              : "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                          }`}
+                        >
+                          {u.is_active ? "Deactivate" : "Activate"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(u)}
+                          className="rounded-md border border-red-200 px-2.5 py-1 text-[12px] font-semibold text-red-700 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -153,66 +279,98 @@ export function AdminUsers() {
           </div>
         )}
 
-        {/* Sensitive Action Confirmation Modal */}
-        {pendingAction && (
+        {showCreate && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-            <div
-              role="dialog"
-              aria-modal="true"
-              className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl space-y-4"
-            >
-              <h2 className="text-base font-bold text-zinc-900">
-                {pendingAction.is_active ? "Deactivate Account" : "Activate Account"}
-              </h2>
-              <p className="text-[13px] text-zinc-600">
-                Change status for <strong>{pendingAction.email}</strong> from{" "}
-                <strong>{pendingAction.is_active ? "ACTIVE" : "INACTIVE"}</strong> to{" "}
-                <strong>{pendingAction.is_active ? "INACTIVE" : "ACTIVE"}</strong>. This
-                action is recorded in system oversight logs.
-              </p>
-              <div>
-                <label className="block text-xs font-semibold text-zinc-700 mb-1">
-                  Reason (optional)
-                </label>
-                <input
-                  type="text"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Administrative reason for audit log"
-                  className="h-9 w-full rounded-md border border-zinc-300 px-3 text-[13px] focus:border-emerald-600 focus:outline-none"
-                />
+            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl space-y-4">
+              <h2 className="text-base font-bold text-zinc-900">Create New User</h2>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Email Address</label>
+                  <input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="user@example.com" className="h-9 w-full rounded-md border border-zinc-300 px-3 text-[13px] focus:border-emerald-600 focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Password (min 8 chars)</label>
+                  <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Strong password" className="h-9 w-full rounded-md border border-zinc-300 px-3 text-[13px] focus:border-emerald-600 focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Role</label>
+                  <select value={newRole} onChange={(e) => setNewRole(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] focus:border-emerald-600 focus:outline-none">
+                    {ROLE_TABS.map((tab) => (
+                      <option key={tab.key} value={tab.key}>{tab.label} ({tab.key})</option>
+                    ))}
+                  </select>
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingAction(null);
-                    setReason("");
-                  }}
-                  className="rounded-md border border-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50"
-                >
-                  Cancel
+                <button type="button" onClick={() => setShowCreate(false)} className="rounded-md border border-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">Cancel</button>
+                <button type="button" disabled={createMutation.isPending || !newEmail.trim() || newPassword.length < 8} onClick={() => createMutation.mutate()} className="rounded-md bg-emerald-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
+                  {createMutation.isPending ? "Creating..." : "Create User"}
                 </button>
-                <button
-                  type="button"
-                  disabled={toggleActive.isPending}
-                  onClick={() =>
-                    toggleActive.mutate({
-                      id: pendingAction.id,
-                      is_active: !pendingAction.is_active,
-                    })
-                  }
-                  className={`rounded-md px-3.5 py-2 text-[13px] font-semibold text-white disabled:opacity-50 ${
-                    pendingAction.is_active
-                      ? "bg-red-600 hover:bg-red-700"
-                      : "bg-emerald-600 hover:bg-emerald-700"
-                  }`}
-                >
-                  {toggleActive.isPending
-                    ? "Saving..."
-                    : pendingAction.is_active
-                    ? "Confirm Deactivate"
-                    : "Confirm Activate"}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {editing && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl space-y-4">
+              <h2 className="text-base font-bold text-zinc-900">Update User</h2>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Email Address</label>
+                  <input type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 px-3 text-[13px] focus:border-emerald-600 focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">Role</label>
+                  <select value={editRole} onChange={(e) => setEditRole(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] focus:border-emerald-600 focus:outline-none">
+                    {ROLE_TABS.map((tab) => (
+                      <option key={tab.key} value={tab.key}>{tab.label} ({tab.key})</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-700 mb-1">New Password (optional)</label>
+                  <input type="password" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Leave blank to keep current" className="h-9 w-full rounded-md border border-zinc-300 px-3 text-[13px] focus:border-emerald-600 focus:outline-none" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditing(null)} className="rounded-md border border-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">Cancel</button>
+                <button type="button" disabled={editMutation.isPending || !editEmail.trim() || (editPassword.length > 0 && editPassword.length < 8)} onClick={() => editMutation.mutate()} className="rounded-md bg-zinc-900 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-zinc-800 disabled:opacity-50">
+                  {editMutation.isPending ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {pendingToggle && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl border border-zinc-200 bg-white p-6 shadow-xl space-y-4">
+              <h2 className="text-base font-bold text-zinc-900">{pendingToggle.is_active ? "Deactivate Account" : "Activate Account"}</h2>
+              <p className="text-[13px] text-zinc-600">
+                Change status for <strong>{pendingToggle.email}</strong> to <strong>{pendingToggle.is_active ? "INACTIVE" : "ACTIVE"}</strong>.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setPendingToggle(null)} className="rounded-md border border-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">Cancel</button>
+                <button type="button" disabled={toggleActive.isPending} onClick={() => toggleActive.mutate({ id: pendingToggle.id, is_active: !pendingToggle.is_active })} className={`rounded-md px-3.5 py-2 text-[13px] font-semibold text-white disabled:opacity-50 ${pendingToggle.is_active ? "bg-amber-600 hover:bg-amber-700" : "bg-emerald-600 hover:bg-emerald-700"}`}>
+                  {toggleActive.isPending ? "Saving..." : "Confirm"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {pendingDelete && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div role="dialog" aria-modal="true" className="w-full max-w-md rounded-xl border border-red-200 bg-white p-6 shadow-xl space-y-4">
+              <h2 className="text-base font-bold text-red-700">Delete Account</h2>
+              <p className="text-[13px] text-zinc-600">
+                Permanently delete <strong>{pendingDelete.email}</strong> ({pendingDelete.role})? If linked to historical emergencies, deletion is blocked and you can deactivate instead.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setPendingDelete(null)} className="rounded-md border border-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">Cancel</button>
+                <button type="button" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(pendingDelete.id)} className="rounded-md bg-red-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+                  {deleteMutation.isPending ? "Deleting..." : "Confirm Delete"}
                 </button>
               </div>
             </div>

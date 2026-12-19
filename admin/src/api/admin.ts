@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "./client";
+import { apiDelete, apiGet, apiPatch, apiPost } from "./client";
 import type {
   AdminDashboardResponse,
   HospitalRegistrationDecision,
@@ -108,11 +108,29 @@ export function listAdminUsers(params?: {
   return apiGet<AdminUser[]>("/api/v1/admin/users", { params });
 }
 
+export function createAdminUser(payload: {
+  email: string;
+  password: string;
+  role: string;
+  is_active?: boolean;
+}): Promise<AdminUser> {
+  return apiPost<AdminUser>("/api/v1/admin/users", payload);
+}
+
 export function updateAdminUser(
   userId: string,
-  payload: { is_active?: boolean; role?: string }
+  payload: {
+    email?: string;
+    password?: string;
+    is_active?: boolean;
+    role?: string;
+  }
 ): Promise<AdminUser> {
   return apiPatch<AdminUser>(`/api/v1/admin/users/${userId}`, payload);
+}
+
+export function deleteAdminUser(userId: string): Promise<void> {
+  return apiDelete<void>(`/api/v1/admin/users/${userId}`);
 }
 
 export interface AdminAuditEvent {
