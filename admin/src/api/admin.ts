@@ -113,6 +113,8 @@ export function createAdminUser(payload: {
   password: string;
   role: string;
   is_active?: boolean;
+  hospital_id?: string | null;
+  ambulance_id?: string | null;
 }): Promise<AdminUser> {
   return apiPost<AdminUser>("/api/v1/admin/users", payload);
 }
@@ -124,6 +126,8 @@ export function updateAdminUser(
     password?: string;
     is_active?: boolean;
     role?: string;
+    hospital_id?: string | null;
+    ambulance_id?: string | null;
   }
 ): Promise<AdminUser> {
   return apiPatch<AdminUser>(`/api/v1/admin/users/${userId}`, payload);

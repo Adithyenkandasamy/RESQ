@@ -8,7 +8,9 @@ import { SkeletonCard } from "../../components/Skeleton";
 import {
   createAdminUser,
   deleteAdminUser,
+  listAdminAmbulances,
   listAdminUsers,
+  listHospitalRegistrations,
   updateAdminUser,
   type AdminUser,
 } from "../../api/admin";
@@ -31,11 +33,15 @@ export function AdminUsers() {
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<string>("CITIZEN");
+  const [newHospitalId, setNewHospitalId] = useState<string>("");
+  const [newAmbulanceId, setNewAmbulanceId] = useState<string>("");
 
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [editEmail, setEditEmail] = useState("");
   const [editRole, setEditRole] = useState<string>("CITIZEN");
   const [editPassword, setEditPassword] = useState("");
+  const [editHospitalId, setEditHospitalId] = useState<string>("");
+  const [editAmbulanceId, setEditAmbulanceId] = useState<string>("");
 
   const [pendingToggle, setPendingToggle] = useState<AdminUser | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
@@ -43,6 +49,16 @@ export function AdminUsers() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["admin", "users", activeTab],
     queryFn: () => listAdminUsers({ role: activeTab }),
+  });
+
+  const { data: ambulances = [] } = useQuery({
+    queryKey: ["admin", "ambulances", "select"],
+    queryFn: () => listAdminAmbulances(),
+  });
+
+  const { data: hospitalRegs = [] } = useQuery({
+    queryKey: ["admin", "hospitals", "select"],
+    queryFn: () => listHospitalRegistrations(),
   });
 
   const invalidateUsers = () =>
@@ -55,12 +71,18 @@ export function AdminUsers() {
         password: newPassword,
         role: newRole,
         is_active: true,
+        hospital_id:
+          newRole === "HOSPITAL_STAFF" && newHospitalId ? newHospitalId : null,
+        ambulance_id:
+          newRole === "AMBULANCE_CREW" && newAmbulanceId ? newAmbulanceId : null,
       }),
     onSuccess: () => {
       invalidateUsers();
       setShowCreate(false);
       setNewEmail("");
       setNewPassword("");
+      setNewHospitalId("");
+      setNewAmbulanceId("");
       setErrorBanner(null);
     },
     onError: (err) => setErrorBanner(extractErrorMessage(err)),
@@ -73,6 +95,10 @@ export function AdminUsers() {
         email: editEmail.trim() || undefined,
         role: editRole,
         password: editPassword.trim() || undefined,
+        hospital_id:
+          editRole === "HOSPITAL_STAFF" && editHospitalId ? editHospitalId : undefined,
+        ambulance_id:
+          editRole === "AMBULANCE_CREW" && editAmbulanceId ? editAmbulanceId : undefined,
       });
     },
     onSuccess: () => {
@@ -112,6 +138,8 @@ export function AdminUsers() {
     setNewRole(activeTab);
     setNewEmail("");
     setNewPassword("");
+    setNewHospitalId("");
+    setNewAmbulanceId("");
     setErrorBanner(null);
     setShowCreate(true);
   };
@@ -121,6 +149,8 @@ export function AdminUsers() {
     setEditEmail(u.email);
     setEditRole(u.role);
     setEditPassword("");
+    setEditHospitalId(u.hospital_id || "");
+    setEditAmbulanceId(u.ambulance_id || "");
     setErrorBanner(null);
   };
 
@@ -300,6 +330,28 @@ export function AdminUsers() {
                     ))}
                   </select>
                 </div>
+                {newRole === "AMBULANCE_CREW" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">Assign Ambulance Unit</label>
+                    <select value={newAmbulanceId} onChange={(e) => setNewAmbulanceId(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] focus:border-emerald-600 focus:outline-none">
+                      <option value="">Select ambulance (optional)</option>
+                      {ambulances.map((a) => (
+                        <option key={a.id} value={a.id}>{a.registration_identifier} ({a.operational_status})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {newRole === "HOSPITAL_STAFF" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">Assign Hospital</label>
+                    <select value={newHospitalId} onChange={(e) => setNewHospitalId(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] focus:border-emerald-600 focus:outline-none">
+                      <option value="">Select hospital (optional)</option>
+                      {hospitalRegs.map((reg) => (
+                        <option key={reg.hospital.id} value={reg.hospital.id}>{reg.hospital.name} ({reg.hospital.status})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setShowCreate(false)} className="rounded-md border border-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-700 hover:bg-zinc-50">Cancel</button>
@@ -328,6 +380,28 @@ export function AdminUsers() {
                     ))}
                   </select>
                 </div>
+                {editRole === "AMBULANCE_CREW" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">Assign Ambulance Unit</label>
+                    <select value={editAmbulanceId} onChange={(e) => setEditAmbulanceId(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] focus:border-emerald-600 focus:outline-none">
+                      <option value="">Unassigned</option>
+                      {ambulances.map((a) => (
+                        <option key={a.id} value={a.id}>{a.registration_identifier} ({a.operational_status})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {editRole === "HOSPITAL_STAFF" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">Assign Hospital</label>
+                    <select value={editHospitalId} onChange={(e) => setEditHospitalId(e.target.value)} className="h-9 w-full rounded-md border border-zinc-300 bg-white px-3 text-[13px] focus:border-emerald-600 focus:outline-none">
+                      <option value="">Unassigned</option>
+                      {hospitalRegs.map((reg) => (
+                        <option key={reg.hospital.id} value={reg.hospital.id}>{reg.hospital.name} ({reg.hospital.status})</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-semibold text-zinc-700 mb-1">New Password (optional)</label>
                   <input type="password" value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Leave blank to keep current" className="h-9 w-full rounded-md border border-zinc-300 px-3 text-[13px] focus:border-emerald-600 focus:outline-none" />
