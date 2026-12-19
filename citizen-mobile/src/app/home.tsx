@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Image,
   Linking,
-  Modal,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,8 +11,6 @@ import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
 import { CitizenApi } from '../api/citizen';
 import { useAuth } from '../context/AuthContext';
-import { AppButton } from '../components/AppButton';
-import { AppInput } from '../components/AppInput';
 import { Colors, Radius, Spacing } from '../constants/theme';
 
 export default function HomeScreen() {
@@ -24,12 +19,6 @@ export default function HomeScreen() {
 
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locating, setLocating] = useState(true);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [isPatient, setIsPatient] = useState(true);
-  const [description, setDescription] = useState('');
-  const [patientName, setPatientName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -84,53 +73,22 @@ export default function HomeScreen() {
     });
   };
 
-  const handlePickWebImage = (event: any) => {
-    const file = event?.target?.files?.[0];
-    if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      setError('Image must be under 3 MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImageDataUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
   const handleSendSos = async () => {
     setError('');
+    if (!coords) {
+      handleOpenMapPicker();
+      return;
+    }
+
     setSubmitting(true);
     try {
-      if (!coords) {
-        setSubmitting(false);
-        handleOpenMapPicker();
-        return;
-      }
-
       const created = await CitizenApi.createEmergency({
         incident_type: 'EMERGENCY',
-        incident_description: description.trim() || undefined,
         incident_latitude: coords.latitude,
         incident_longitude: coords.longitude,
-        patient_info: {
-          requester_is_patient: isPatient,
-          ...(patientName.trim() ? { name: patientName.trim() } : {}),
-          ...(phone.trim() ? { phone: phone.trim() } : {}),
-        },
+        patient_info: {},
       });
-
-      if (imageDataUrl) {
-        try {
-          await CitizenApi.uploadImage(created.id, imageDataUrl);
-        } catch {
-          // Never block tracking navigation if optional photo upload fails
-        }
-      }
-
-      setDrawerOpen(false);
+      // Immediately open the active SOS screen where optional patient details & photo live
       router.push(`/tracking/${created.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send emergency request.');
@@ -138,10 +96,6 @@ export default function HomeScreen() {
       setSubmitting(false);
     }
   };
-
-  const hasOptionalData = Boolean(
-    patientName.trim() || phone.trim() || description.trim() || imageDataUrl
-  );
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
@@ -207,17 +161,9 @@ export default function HomeScreen() {
           <Text style={styles.changeText}>{coords ? 'Change' : 'Pick →'}</Text>
         </TouchableOpacity>
 
-        {/* Optional Patient Details & Photo Drawer Trigger */}
-        <TouchableOpacity
-          style={styles.drawerTrigger}
-          onPress={() => setDrawerOpen(true)}
-        >
-          <Text style={styles.drawerTriggerText}>
-            {hasOptionalData
-              ? '✓ Patient details / photo added (Tap to edit)'
-              : '+ Add patient details or photo (optional)'}
-          </Text>
-        </TouchableOpacity>
+        <Text style={styles.hint}>
+          After pressing SOS, you can add optional patient details and photos inside the live case.
+        </Text>
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -237,93 +183,6 @@ export default function HomeScreen() {
           <Text style={styles.helplineText}>Call 112 · National SOS</Text>
         </TouchableOpacity>
       </View>
-
-      {/* Slide-Up Optional Patient Details & Photo Drawer */}
-      <Modal
-        visible={drawerOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setDrawerOpen(false)}
-      >
-        <View style={styles.drawerBackdrop}>
-          <View style={styles.drawerSheet}>
-            <View style={styles.drawerHeader}>
-              <Text style={styles.drawerTitle}>Patient Details (Optional)</Text>
-              <TouchableOpacity onPress={() => setDrawerOpen(false)}>
-                <Text style={styles.drawerClose}>Done</Text>
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView contentContainerStyle={styles.drawerBody} keyboardShouldPersistTaps="handled">
-              <View style={styles.roleRow}>
-                <TouchableOpacity
-                  style={[styles.roleToggle, isPatient && styles.roleToggleActive]}
-                  onPress={() => setIsPatient(true)}
-                >
-                  <Text style={[styles.roleToggleText, isPatient && styles.roleToggleTextActive]}>
-                    I am the patient
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.roleToggle, !isPatient && styles.roleToggleActive]}
-                  onPress={() => setIsPatient(false)}
-                >
-                  <Text style={[styles.roleToggleText, !isPatient && styles.roleToggleTextActive]}>
-                    Calling for someone else
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              <AppInput
-                label="Patient Name (optional)"
-                value={patientName}
-                onChangeText={setPatientName}
-                placeholder="Optional"
-              />
-              <AppInput
-                label="Phone Number (optional)"
-                value={phone}
-                onChangeText={setPhone}
-                keyboardType="phone-pad"
-                placeholder="Optional"
-              />
-              <AppInput
-                label="Short Note (optional)"
-                value={description}
-                onChangeText={setDescription}
-                multiline
-                placeholder="Landmark or quick note for ambulance"
-              />
-
-              {/* Optional Scene / Patient Photo Upload */}
-              <View style={styles.photoBox}>
-                <Text style={styles.photoLabel}>Upload Scene / Patient Photo (optional)</Text>
-                {Platform.OS === 'web' && (
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePickWebImage}
-                    style={{ fontSize: 13 }}
-                  />
-                )}
-                {imageDataUrl && (
-                  <View style={styles.previewRow}>
-                    <Image source={{ uri: imageDataUrl }} style={styles.previewImg} />
-                    <TouchableOpacity onPress={() => setImageDataUrl(null)}>
-                      <Text style={styles.removePhoto}>Remove</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-
-              <AppButton
-                title="Save & Close Drawer"
-                onPress={() => setDrawerOpen(false)}
-              />
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
     </ScrollView>
   );
 }
@@ -387,20 +246,20 @@ const styles = StyleSheet.create({
   hero: {
     alignItems: 'center',
     gap: 18,
-    paddingVertical: 16,
+    paddingVertical: 20,
   },
   sosOuterRing: {
-    width: 232,
-    height: 232,
-    borderRadius: 116,
+    width: 236,
+    height: 236,
+    borderRadius: 118,
     backgroundColor: Colors.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sosCircle: {
-    width: 196,
-    height: 196,
-    borderRadius: 98,
+    width: 200,
+    height: 200,
+    borderRadius: 100,
     backgroundColor: Colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
@@ -412,7 +271,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
   },
   sosLabel: {
-    fontSize: 40,
+    fontSize: 42,
     fontWeight: '900',
     color: '#FFFFFF',
     letterSpacing: 2,
@@ -454,20 +313,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.primary,
   },
-  drawerTrigger: {
-    width: '100%',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderStyle: 'dashed',
-    borderRadius: Radius.md,
-    paddingVertical: 12,
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-  },
-  drawerTriggerText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.primary,
+  hint: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    maxWidth: 300,
+    lineHeight: 18,
   },
   error: {
     fontSize: 13,
@@ -496,96 +347,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: Colors.text,
-  },
-  drawerBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  drawerSheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '85%',
-  },
-  drawerHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  drawerTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-  drawerClose: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  drawerBody: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  roleRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  roleToggle: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radius.sm,
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-    backgroundColor: Colors.bg,
-  },
-  roleToggleActive: {
-    borderColor: Colors.success,
-    backgroundColor: Colors.successSoft,
-  },
-  roleToggleText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textMuted,
-    textAlign: 'center',
-  },
-  roleToggleTextActive: {
-    color: Colors.success,
-    fontWeight: '700',
-  },
-  photoBox: {
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radius.md,
-    padding: 12,
-    gap: 8,
-    backgroundColor: Colors.bg,
-  },
-  photoLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  previewRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  previewImg: {
-    width: 72,
-    height: 72,
-    borderRadius: Radius.sm,
-    backgroundColor: '#E2E8F0',
-  },
-  removePhoto: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.danger,
   },
 });

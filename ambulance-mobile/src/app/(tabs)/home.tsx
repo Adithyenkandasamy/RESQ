@@ -8,6 +8,7 @@ import {
   RefreshControl,
   Platform,
   Alert,
+  useColorScheme,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,6 +36,26 @@ import {
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isDark = useColorScheme() === 'dark';
+  const theme = isDark
+    ? {
+        bg: '#0B1220',
+        header: '#0F172A',
+        card: '#111B2E',
+        border: '#1E293B',
+        text: '#F8FAFC',
+        muted: '#94A3B8',
+        accent: '#22C55E',
+      }
+    : {
+        bg: '#F8FAFC',
+        header: '#FFFFFF',
+        card: '#FFFFFF',
+        border: '#E2E8F0',
+        text: '#0F172A',
+        muted: '#64748B',
+        accent: '#16A34A',
+      };
   const { user, ambulance, updateAvailability, refreshProfile } = useAuth();
   const {
     activeEmergency,
@@ -108,17 +129,26 @@ export default function HomeScreen() {
   const freshness = LocationService.getFreshness(currentGps?.timestamp);
 
   return (
-    <View style={styles.container}>
-      {/* Safe Area Top Header (Dark Navy High-Visibility) */}
-      <View style={[styles.header, { paddingTop: safeTop + 10 }]}>
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      {/* Safe Area Top Header (Adaptive Light/Dark) */}
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: safeTop + 10,
+            backgroundColor: theme.header,
+            borderBottomColor: theme.border,
+          },
+        ]}
+      >
         <View style={styles.headerLeft}>
           <View style={styles.unitBadge}>
-            <AmbulanceIcon size={18} color="#22C55E" />
-            <Text style={styles.unitText}>
+            <AmbulanceIcon size={18} color={theme.accent} />
+            <Text style={[styles.unitText, { color: theme.text }]}>
               {ambulance ? ambulance.registration_identifier : 'Unit Loading...'}
             </Text>
           </View>
-          <Text style={styles.crewEmail} numberOfLines={1}>
+          <Text style={[styles.crewEmail, { color: theme.muted }]} numberOfLines={1}>
             {user?.email || 'Authenticated Crew'}
           </Text>
         </View>
@@ -130,19 +160,29 @@ export default function HomeScreen() {
               ? styles.statusAvail
               : isBusy
               ? styles.statusBusy
-              : { backgroundColor: '#1E293B', borderColor: '#475569', borderWidth: 1 },
+              : {
+                  backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
+                  borderColor: theme.border,
+                  borderWidth: 1,
+                },
           ]}
           onPress={toggleAvailability}
           activeOpacity={0.8}
         >
           <Radio
             size={13}
-            color={isAvailable ? '#22C55E' : isBusy ? '#F59E0B' : '#94A3B8'}
+            color={isAvailable ? theme.accent : isBusy ? '#D97706' : theme.muted}
           />
           <Text
             style={[
               styles.statusToggleText,
-              { color: isAvailable ? '#22C55E' : isBusy ? '#F59E0B' : '#E2E8F0' },
+              {
+                color: isAvailable
+                  ? theme.accent
+                  : isBusy
+                  ? '#D97706'
+                  : theme.text,
+              },
             ]}
           >
             {isBusy
@@ -160,7 +200,12 @@ export default function HomeScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Live GPS Telemetry Status Banner */}
-        <View style={styles.gpsCard}>
+        <View
+          style={[
+            styles.gpsCard,
+            { backgroundColor: theme.card, borderColor: theme.border },
+          ]}
+        >
           <View style={styles.gpsRow}>
             <View style={styles.gpsIndicator}>
               <View

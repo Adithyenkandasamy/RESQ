@@ -87,4 +87,14 @@ export const CitizenApi = {
       body: { image_url: imageUrl },
     });
   },
+
+  updatePatientInfo(
+    emergencyId: string,
+    patientInfo: Record<string, unknown>
+  ): Promise<unknown> {
+    return apiRequest(`/emergencies/${emergencyId}/patient`, {
+      method: 'PATCH',
+      body: { patient_info: patientInfo },
+    });
+  },
 };
