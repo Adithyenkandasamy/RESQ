@@ -138,9 +138,21 @@ export function HospitalDashboard() {
           actions={
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-1.5 rounded-full border border-outline-variant bg-white px-2.5 py-1 text-xs font-medium shadow-2xs">
-                <span className={`h-2 w-2 rounded-full ${socketState === "connected" ? "bg-[#16A34A] animate-pulse" : "bg-[#16A34A]"}`} />
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    socketState === "connected"
+                      ? "bg-[#16A34A]"
+                      : socketState === "connecting"
+                      ? "bg-[#D97706]"
+                      : "bg-[#ba1a1a]"
+                  }`}
+                />
                 <span className="text-navy text-[11px] font-semibold">
-                  {socketState === "connected" ? "Real-time Live" : "Live Active"}
+                  {socketState === "connected"
+                    ? "Real-time Connected"
+                    : socketState === "connecting"
+                    ? "Reconnecting…"
+                    : "Offline — Polling"}
                 </span>
               </div>
 
@@ -198,11 +210,31 @@ export function HospitalDashboard() {
           </div>
 
           <div className="rounded-lg border border-outline-variant bg-white p-4 shadow-sm">
-            <span className="text-xs font-medium text-navy-secondary">General Beds</span>
-            <p className="mt-2 text-2xl font-bold text-navy">
-              {`${genAvailable} / ${genTotal}`}
-            </p>
-            <p className="text-[11px] text-navy-secondary mt-1">Capacity status: {opStatus}</p>
+            <span className="text-xs font-medium text-navy-secondary">Facility Status</span>
+            <div className="mt-2 flex items-center gap-2">
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  opStatus === "OPEN"
+                    ? "bg-[#16A34A]"
+                    : opStatus === "AT_CAPACITY"
+                    ? "bg-[#D97706]"
+                    : "bg-[#ba1a1a]"
+                }`}
+              />
+              <p className="text-lg font-bold text-navy leading-tight">
+                {opStatus === "OPEN"
+                  ? "Open"
+                  : opStatus === "AT_CAPACITY"
+                  ? "Limited Capacity"
+                  : "Unavailable"}
+              </p>
+            </div>
+            <Link
+              to="/hospital/profile"
+              className="text-[11px] font-semibold text-primary hover:underline mt-1 inline-block"
+            >
+              Update status →
+            </Link>
           </div>
         </div>
 

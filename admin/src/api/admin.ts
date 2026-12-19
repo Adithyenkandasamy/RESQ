@@ -115,9 +115,27 @@ export function updateAdminUser(
   return apiPatch<AdminUser>(`/api/v1/admin/users/${userId}`, payload);
 }
 
+export interface AdminAuditEvent {
+  id: string;
+  emergency_id: string;
+  actor_user_id: string | null;
+  event_type: string;
+  previous_status: string | null;
+  new_status: string | null;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
 export function listAdminEmergencies(params?: {
   status?: string;
   limit?: number;
 }): Promise<AdminEmergencySummary[]> {
   return apiGet<AdminEmergencySummary[]>("/api/v1/admin/emergencies", { params });
+}
+
+export function listAdminAuditHistory(params?: {
+  event_type?: string;
+  limit?: number;
+}): Promise<AdminAuditEvent[]> {
+  return apiGet<AdminAuditEvent[]>("/api/v1/admin/audit-history", { params });
 }

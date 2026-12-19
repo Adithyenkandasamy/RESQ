@@ -24,6 +24,8 @@ import {
   AdminAmbulances,
   AdminUsers,
   AdminEmergencies,
+  AdminAuditHistory,
+  AdminSystemHealth,
 } from "../features/admin/index";
 
 export function AppRouter() {
@@ -83,6 +85,22 @@ export function AppRouter() {
                 element={
                   <RoleGuard allowedRoles={["ADMIN"]}>
                     <AdminEmergencies />
+                  </RoleGuard>
+                }
+              />
+              <Route
+                path="/admin/audit-history"
+                element={
+                  <RoleGuard allowedRoles={["ADMIN"]}>
+                    <AdminAuditHistory />
+                  </RoleGuard>
+                }
+              />
+              <Route
+                path="/admin/system-health"
+                element={
+                  <RoleGuard allowedRoles={["ADMIN"]}>
+                    <AdminSystemHealth />
                   </RoleGuard>
                 }
               />

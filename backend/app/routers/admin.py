@@ -468,3 +468,38 @@ async def list_admin_emergencies(
         stmt = stmt.where(Emergency.status == emergency_status)
     rows = list((await session.execute(stmt)).scalars().all())
     return [AdminEmergencySummary.model_validate(e) for e in rows]
+
+
+@router.get(
+    "/audit-history",
+    summary="List immutable emergency audit history events",
+)
+async def list_admin_audit_history(
+    event_type: str | None = Query(default=None, max_length=50),
+    emergency_id: uuid.UUID | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> list[dict[str, object]]:
+    """Return recent immutable audit events from emergency_history."""
+    from app.models.emergency_history import EmergencyHistory
+
+    stmt = select(EmergencyHistory).order_by(EmergencyHistory.created_at.desc()).limit(limit)
+    if event_type:
+        stmt = stmt.where(EmergencyHistory.event_type == event_type.strip().upper())
+    if emergency_id is not None:
+        stmt = stmt.where(EmergencyHistory.emergency_id == emergency_id)
+    rows = list((await session.execute(stmt)).scalars().all())
+    return [
+        {
+            "id": str(ev.id),
+            "emergency_id": str(ev.emergency_id),
+            "actor_user_id": str(ev.actor_user_id) if ev.actor_user_id else None,
+            "event_type": ev.event_type,
+            "previous_status": ev.previous_status,
+            "new_status": ev.new_status,
+            "details": ev.details,
+            "created_at": ev.created_at.isoformat(),
+        }
+        for ev in rows
+    ]

@@ -68,11 +68,13 @@ const LogoutIcon = () => (
 // ── Nav config ────────────────────────────────────────────────────
 
 const ADMIN_NAV: NavItem[] = [
-  { to: "/admin/dashboard", label: "Dashboard", icon: <DashboardIcon />, end: true },
+  { to: "/admin/dashboard", label: "Overview", icon: <DashboardIcon />, end: true },
   { to: "/admin/hospitals", label: "Hospitals", icon: <HospitalIcon /> },
   { to: "/admin/ambulances", label: "Ambulances", icon: <AmbulanceIcon /> },
   { to: "/admin/users", label: "Users", icon: <UsersIcon /> },
-  { to: "/admin/emergencies", label: "Emergencies", icon: <EmergencyIcon /> },
+  { to: "/admin/emergencies", label: "Emergency Cases", icon: <EmergencyIcon /> },
+  { to: "/admin/audit-history", label: "Audit History", icon: <CasesIcon /> },
+  { to: "/admin/system-health", label: "System Health", icon: <ProfileIcon /> },
 ];
 
 const HOSPITAL_NAV: NavItem[] = [
