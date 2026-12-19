@@ -23,11 +23,13 @@ export function HospitalProfile() {
   const [operationalStatus, setOperationalStatus] = useState<string>("");
   const [latitude, setLatitude] = useState<number>(20.5937);
   const [longitude, setLongitude] = useState<number>(78.9629);
+  const [locationPinConfirmed, setLocationPinConfirmed] = useState(false);
 
   useEffect(() => {
     if (hospital) {
       setLatitude(hospital.latitude);
       setLongitude(hospital.longitude);
+      setLocationPinConfirmed(false);
       const avail = (hospital.reported_availability || {}) as Record<string, any>;
       setOperationalStatus(
         avail.operational_status ||
@@ -131,16 +133,19 @@ export function HospitalProfile() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="text-xs font-semibold text-navy">
                   Latitude
-                  <input type="number" step="any" min={-90} max={90} value={Number.isNaN(latitude) ? "" : latitude} onChange={(event) => setLatitude(event.target.value === "" ? Number.NaN : Number(event.target.value))} className="mt-1 w-full rounded border border-outline-variant bg-white px-2.5 py-2 font-medium tabular-nums focus:border-primary focus:outline-none" />
+                  <input type="number" step="any" min={-90} max={90} value={Number.isNaN(latitude) ? "" : latitude} onChange={(event) => { setLatitude(event.target.value === "" ? Number.NaN : Number(event.target.value)); setLocationPinConfirmed(false); }} className="mt-1 w-full rounded border border-outline-variant bg-white px-2.5 py-2 font-medium tabular-nums focus:border-primary focus:outline-none" />
                 </label>
                 <label className="text-xs font-semibold text-navy">
                   Longitude
-                  <input type="number" step="any" min={-180} max={180} value={Number.isNaN(longitude) ? "" : longitude} onChange={(event) => setLongitude(event.target.value === "" ? Number.NaN : Number(event.target.value))} className="mt-1 w-full rounded border border-outline-variant bg-white px-2.5 py-2 font-medium tabular-nums focus:border-primary focus:outline-none" />
+                  <input type="number" step="any" min={-180} max={180} value={Number.isNaN(longitude) ? "" : longitude} onChange={(event) => { setLongitude(event.target.value === "" ? Number.NaN : Number(event.target.value)); setLocationPinConfirmed(false); }} className="mt-1 w-full rounded border border-outline-variant bg-white px-2.5 py-2 font-medium tabular-nums focus:border-primary focus:outline-none" />
                 </label>
               </div>
-              <MapLocationPicker latitude={latitude} longitude={longitude} onSelect={(coords) => { setLatitude(Number(coords.latitude.toFixed(6))); setLongitude(Number(coords.longitude.toFixed(6))); }} />
+              <MapLocationPicker latitude={latitude} longitude={longitude} onSelect={(coords) => { setLatitude(Number(coords.latitude.toFixed(6))); setLongitude(Number(coords.longitude.toFixed(6))); setLocationPinConfirmed(true); }} />
+              <p className={`text-[11px] font-semibold ${locationPinConfirmed ? "text-emerald-700" : "text-amber-800"}`}>
+                {locationPinConfirmed ? "Hospital pin confirmed on map." : "To change the saved location, click the exact hospital entrance on the map."}
+              </p>
               <div className="flex justify-end">
-                <button type="button" onClick={() => locationMutation.mutate()} disabled={locationMutation.isPending || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180} className="rounded-md bg-primary px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-primary-hover disabled:opacity-50">
+                <button type="button" onClick={() => locationMutation.mutate()} disabled={!locationPinConfirmed || locationMutation.isPending || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180} className="rounded-md bg-primary px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-primary-hover disabled:opacity-50">
                   {locationMutation.isPending ? "Saving location…" : "Save Hospital Location"}
                 </button>
               </div>

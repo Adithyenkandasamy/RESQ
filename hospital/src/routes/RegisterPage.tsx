@@ -69,6 +69,8 @@ export function RegisterPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [locationConfirmedOnMap, setLocationConfirmedOnMap] = useState(false);
 
   const {
     register,
@@ -84,6 +86,8 @@ export function RegisterPage() {
   const longitude = watch("longitude");
   const selectedLatitude = latitude === "" || latitude == null ? null : Number(latitude);
   const selectedLongitude = longitude === "" || longitude == null ? null : Number(longitude);
+  const latitudeField = register("latitude");
+  const longitudeField = register("longitude");
 
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
@@ -91,11 +95,14 @@ export function RegisterPage() {
       return;
     }
     setGpsError(null);
+    setGpsAccuracy(null);
+    setLocationConfirmedOnMap(false);
     setDetectingGps(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setValue("latitude", parseFloat(pos.coords.latitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
         setValue("longitude", parseFloat(pos.coords.longitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+        setGpsAccuracy(pos.coords.accuracy);
         setDetectingGps(false);
       },
       (error) => {
@@ -109,6 +116,10 @@ export function RegisterPage() {
   };
 
   const onSubmit = async (data: FormData) => {
+    if (!locationConfirmedOnMap) {
+      setRootError("Confirm the hospital entrance by clicking its exact location on the map before submitting.");
+      return;
+    }
     setRootError(null);
     setIsSubmitting(true);
     try {
@@ -268,10 +279,18 @@ export function RegisterPage() {
                   disabled={detectingGps}
                   className="text-[11px] font-semibold text-primary hover:underline flex items-center gap-1"
                 >
-                  {detectingGps ? "Detecting GPS…" : "📍 Detect current location"}
+                  {detectingGps ? "Detecting GPS…" : "📍 Use device GPS (only if at hospital)"}
                 </button>
               </div>
+              <p className="mb-2 text-[11px] text-navy-secondary">
+                Device GPS locates this computer or phone, not the hospital automatically. Review the pin and click the hospital entrance on the map before submitting.
+              </p>
               {gpsError && <p role="alert" className="mb-2 text-xs text-[#ba1a1a]">{gpsError}</p>}
+              {gpsAccuracy != null && (
+                <p className={`mb-2 text-xs ${gpsAccuracy > 50 ? "text-[#ba1a1a]" : "text-navy-secondary"}`}>
+                  Device GPS accuracy: ±{Math.round(gpsAccuracy)} m. {gpsAccuracy > 50 ? "This may be too imprecise for dispatch; choose the exact entrance on the map." : "Click the exact hospital entrance on the map to confirm."}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-4">
                 <FormField
                   id="latitude"
@@ -281,7 +300,13 @@ export function RegisterPage() {
                   placeholder="37.7749"
                   required
                   error={errors.latitude}
-                  registration={register("latitude")}
+                  registration={{
+                    ...latitudeField,
+                    onChange: async (event) => {
+                      await latitudeField.onChange(event);
+                      setLocationConfirmedOnMap(false);
+                    },
+                  }}
                 />
                 <FormField
                   id="longitude"
@@ -291,7 +316,13 @@ export function RegisterPage() {
                   placeholder="-122.4194"
                   required
                   error={errors.longitude}
-                  registration={register("longitude")}
+                  registration={{
+                    ...longitudeField,
+                    onChange: async (event) => {
+                      await longitudeField.onChange(event);
+                      setLocationConfirmedOnMap(false);
+                    },
+                  }}
                 />
               </div>
               <div className="mt-3">
@@ -301,9 +332,15 @@ export function RegisterPage() {
                   onSelect={({ latitude: selectedLatitude, longitude: selectedLongitude }) => {
                     setValue("latitude", Number(selectedLatitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
                     setValue("longitude", Number(selectedLongitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+                    setLocationConfirmedOnMap(true);
+                    setGpsAccuracy(null);
+                    setRootError(null);
                   }}
                 />
               </div>
+              <p className={`text-[11px] font-semibold ${locationConfirmedOnMap ? "text-emerald-700" : "text-amber-800"}`}>
+                {locationConfirmedOnMap ? "Hospital pin confirmed on map." : "Pin not confirmed. Click the exact hospital entrance on the map."}
+              </p>
             </div>
 
             <FormField

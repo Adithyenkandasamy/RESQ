@@ -146,14 +146,27 @@ export default function ActiveEmergencyScreen() {
   };
 
   const openNavigation = () => {
-    const dest = confirmedHospital || (activeEmergency.latitude ? { latitude: activeEmergency.latitude, longitude: activeEmergency.longitude } : null);
-    if (!dest) return;
-    const url = Platform.select({
-      ios: `maps://app?daddr=${dest.latitude},${dest.longitude}`,
-      android: `google.navigation:q=${dest.latitude},${dest.longitude}`,
-      default: `https://www.google.com/maps/dir/?api=1&destination=${dest.latitude},${dest.longitude}`,
-    });
-    Linking.openURL(url || `https://www.google.com/maps/dir/?api=1&destination=${dest.latitude},${dest.longitude}`);
+    const rawLatitude = confirmedHospital?.latitude;
+    const rawLongitude = confirmedHospital?.longitude;
+    const latitude = Number(rawLatitude);
+    const longitude = Number(rawLongitude);
+    if (!confirmedHospital || rawLatitude == null || rawLongitude == null || !Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      Alert.alert('Hospital location unavailable', 'Dispatch must confirm the receiving hospital location before navigation is available.');
+      return;
+    }
+    const openMaps = () => {
+      const url = Platform.select({
+        ios: `maps://app?daddr=${latitude},${longitude}`,
+        android: `google.navigation:q=${latitude},${longitude}`,
+        default: `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`,
+      });
+      Linking.openURL(url || `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`);
+    };
+    Alert.alert(
+      'Confirm receiving hospital',
+      `${confirmedHospital.name}\n${confirmedHospital.address}\n${latitude.toFixed(6)}, ${longitude.toFixed(6)}\n\nCheck that this is the correct hospital before starting navigation.`,
+      [{ text: 'Cancel', style: 'cancel' }, { text: 'Navigate', onPress: openMaps }]
+    );
   };
 
   return (
@@ -271,6 +284,11 @@ export default function ActiveEmergencyScreen() {
               <View style={{ flex: 1, marginLeft: Spacing.md }}>
                 <Text style={Typography.h3}>{confirmedHospital.name}</Text>
                 <Text style={Typography.bodySmall}>{confirmedHospital.address}</Text>
+                {confirmedHospital.latitude != null && confirmedHospital.longitude != null && (
+                  <Text style={[Typography.bodySmall, { marginTop: 3 }]}>
+                    Pin: {Number(confirmedHospital.latitude).toFixed(6)}, {Number(confirmedHospital.longitude).toFixed(6)}
+                  </Text>
+                )}
               </View>
               <StatusBadge label="CONFIRMED" type="success" />
             </View>

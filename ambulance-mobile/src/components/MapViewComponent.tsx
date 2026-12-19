@@ -103,6 +103,7 @@ export const MapViewComponent: React.FC<MapViewComponentProps> = ({
   `;
 
   const openExternalNavigation = () => {
+    // The button label below reflects whether this is a hospital or scene route.
     const dest = hospitalLocation || incidentLocation;
     if (!dest) return;
     const url = Platform.select({
