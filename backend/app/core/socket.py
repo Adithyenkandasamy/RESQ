@@ -102,6 +102,11 @@ async def connect(sid: str, environ: dict[str, Any], auth: dict[str, Any] | None
             "ambulance_id": str(user.ambulance_id) if user.ambulance_id else None,
         },
     )
+    # Auto-join role broadcast rooms so crews receive unassigned citizen SOS alerts
+    if user.role == UserRole.AMBULANCE_CREW:
+        await sio.enter_room(sid, "ambulances")
+    elif user.role == UserRole.ADMIN:
+        await sio.enter_room(sid, "admin")
     logger.info("Socket.IO user connected: %s (sid=%s, role=%s)", user.id, sid, user.role.value)
     return True
 
@@ -351,6 +356,9 @@ async def notify_emergency_created(
     await sio.emit("emergency.created", envelope, room="admin")
     if assigned_ambulance_id:
         await sio.emit("emergency.created", envelope, room=f"ambulance:{assigned_ambulance_id}")
+    else:
+        # Unassigned citizen SOS alert: notify all connected ambulance crews
+        await sio.emit("emergency.created", envelope, room="ambulances")
 
 
 async def notify_emergency_location_updated(

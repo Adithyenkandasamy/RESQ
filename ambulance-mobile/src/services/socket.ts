@@ -64,6 +64,8 @@ class SocketService {
       'hospital_request.declined',
       'hospital_request.accepted',
       'emergency.created',
+      'ambulance.dispatch.offer',
+      'ambulance.dispatch.assigned',
       'emergency.location_updated',
       'emergency.handover_confirmed',
       'ambulance.location_updated',

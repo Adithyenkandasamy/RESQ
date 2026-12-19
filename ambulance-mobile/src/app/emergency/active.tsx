@@ -9,6 +9,7 @@ import {
   Platform,
   Alert,
   ActivityIndicator,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useEmergency } from '../../context/EmergencyContext';
@@ -378,6 +379,49 @@ export default function ActiveEmergencyScreen() {
             Cancel Mission
           </Text>
         </TouchableOpacity>
+
+        {/* Scene / Patient Photos from Citizen or Field */}
+        {(() => {
+          const info = (activeEmergency?.patient_info || {}) as Record<string, unknown>;
+          const rawImages = Array.isArray(info.images)
+            ? (info.images as unknown[]).filter((u): u is string => typeof u === 'string')
+            : [];
+          const single = typeof info.image_url === 'string' ? info.image_url : null;
+          const gallery = single && !rawImages.includes(single) ? [single, ...rawImages] : rawImages;
+          if (gallery.length === 0) return null;
+          return (
+            <View
+              style={{
+                backgroundColor: Colors.cardBackground,
+                borderRadius: BorderRadius.md,
+                borderWidth: 1,
+                borderColor: Colors.borders,
+                padding: Spacing.md,
+                marginTop: Spacing.md,
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.primaryText, marginBottom: 8 }}>
+                Scene & Patient Photos ({gallery.length})
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {gallery.map((uri, idx) => (
+                  <Image
+                    key={idx}
+                    source={{ uri }}
+                    style={{
+                      width: 180,
+                      height: 140,
+                      borderRadius: BorderRadius.sm,
+                      marginRight: 10,
+                      backgroundColor: '#E2E8F0',
+                    }}
+                    resizeMode="cover"
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          );
+        })()}
       </ScrollView>
     </View>
   );

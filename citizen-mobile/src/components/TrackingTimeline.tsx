@@ -17,14 +17,29 @@ interface TrackingTimelineProps {
 }
 
 export function TrackingTimeline({ status, hasAmbulance }: TrackingTimelineProps) {
-  let activeIndex = STEPS.findIndex((s) => s.key === status);
-  if (activeIndex < 0 && hasAmbulance) activeIndex = 1;
-  if (status === 'CREATED' && hasAmbulance) activeIndex = 1;
+  const isHospitalConfirmed = [
+    'HOSPITAL_CONFIRMED',
+    'TRANSPORTING',
+    'ARRIVED',
+    'HANDOVER_COMPLETED',
+  ].includes(status);
+  const isTransporting = ['TRANSPORTING', 'ARRIVED', 'HANDOVER_COMPLETED'].includes(status);
+  const isArrived = ['ARRIVED', 'HANDOVER_COMPLETED'].includes(status);
+  const isHandoverDone = status === 'HANDOVER_COMPLETED';
+
+  const doneMap: Record<string, boolean> = {
+    CREATED: true,
+    ASSIGNED: hasAmbulance,
+    HOSPITAL_CONFIRMED: isHospitalConfirmed,
+    TRANSPORTING: isTransporting,
+    ARRIVED: isArrived,
+    HANDOVER_COMPLETED: isHandoverDone,
+  };
 
   return (
     <View style={styles.list}>
-      {STEPS.map((step, index) => {
-        const done = activeIndex >= index;
+      {STEPS.map((step) => {
+        const done = Boolean(doneMap[step.key]);
         return (
           <View key={step.key} style={styles.row}>
             <View style={[styles.dot, done ? styles.dotDone : styles.dotPending]} />

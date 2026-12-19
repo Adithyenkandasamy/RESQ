@@ -431,6 +431,114 @@ async def get_emergency_tracking(
     }
 
 
+_ALLOWED_IMAGE_PREFIXES = (
+    "data:image/jpeg;base64,",
+    "data:image/jpg;base64,",
+    "data:image/png;base64,",
+    "data:image/webp;base64,",
+    "https://",
+)
+_MAX_IMAGES_PER_EMERGENCY = 5
+
+
+class EmergencyImageUpload(BaseModel):
+    """Validated scene or patient photograph payload (HTTPS URL or base64 data URI)."""
+
+    image_url: str
+
+
+@router.post(
+    "/{emergency_id}/images",
+    status_code=status.HTTP_201_CREATED,
+    summary="Attach a scene or patient image to an emergency",
+)
+async def upload_emergency_image(
+    emergency_id: uuid.UUID,
+    payload: EmergencyImageUpload,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
+    """Attach a validated image (citizen creator, assigned ambulance crew, or admin)."""
+    emergency = await session.get(Emergency, emergency_id)
+    if emergency is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
+
+    allowed = (
+        current_user.role == UserRole.ADMIN
+        or emergency.created_by_id == current_user.id
+        or current_user.role == UserRole.AMBULANCE_CREW
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to upload images for this emergency.",
+        )
+
+    url = payload.image_url.strip()
+    if not url.startswith(_ALLOWED_IMAGE_PREFIXES):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Only JPEG, PNG, WebP data URIs or HTTPS image URLs are allowed.",
+        )
+    if len(url) > 4_000_000:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Image payload is too large (max ~3 MB binary).",
+        )
+
+    info = dict(emergency.patient_info or {})
+    existing = list(info.get("images") or [])
+    if len(existing) >= _MAX_IMAGES_PER_EMERGENCY:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Maximum of {_MAX_IMAGES_PER_EMERGENCY} images allowed per emergency.",
+        )
+    existing.append(url)
+    info["images"] = existing
+    if "image_url" not in info:
+        info["image_url"] = url
+    emergency.patient_info = info
+    emergency.updated_at = datetime.now(timezone.utc)
+
+    from sqlalchemy.orm.attributes import flag_modified
+
+    flag_modified(emergency, "patient_info")
+    await session.commit()
+    return {"emergency_id": str(emergency.id), "total_images": len(existing), "images": existing}
+
+
+@router.get(
+    "/{emergency_id}/images",
+    summary="List scene and patient images attached to an emergency",
+)
+async def list_emergency_images(
+    emergency_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, object]:
+    """Return attached images for authorized roles (creator, crew, hospital, admin)."""
+    emergency = await session.get(Emergency, emergency_id)
+    if emergency is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
+
+    allowed = (
+        current_user.role in {UserRole.ADMIN, UserRole.AMBULANCE_CREW, UserRole.HOSPITAL_STAFF}
+        or emergency.created_by_id == current_user.id
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to view images for this emergency.",
+        )
+
+    info = emergency.patient_info or {}
+    images = list(info.get("images") or [])
+    single = info.get("image_url")
+    if single and single not in images:
+        images.insert(0, single)
+    return {"emergency_id": str(emergency.id), "images": images}
+
+
 @router.get(
     "/{emergency_id}/media/upload-signature",
     summary="Generate a signed Cloudinary upload payload for patient images",

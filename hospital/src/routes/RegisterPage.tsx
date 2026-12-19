@@ -181,19 +181,6 @@ export function RegisterPage() {
               <p className="mt-1">{submitted.message}</p>
             </div>
 
-            <div className="mt-4 rounded-md border border-outline-variant bg-surface px-4 py-3 text-[12px] text-navy-secondary text-left space-y-1">
-              <p className="font-semibold text-navy">How approval works:</p>
-              <p>
-                1. Sign in as Administrator (<span className="font-mono text-primary">admin@ercs.org</span> / <span className="font-mono text-primary">Admin123!</span>).
-              </p>
-              <p>
-                2. Navigate to <strong>Hospitals</strong> tab and click <strong>Approve</strong> on {submitted.name}.
-              </p>
-              <p>
-                3. Your staff account (<span className="font-mono text-primary">{submitted.applicant_email}</span>) will immediately be activated to sign in.
-              </p>
-            </div>
-
             <div className="mt-5 space-y-2">
               <Link
                 to="/login"

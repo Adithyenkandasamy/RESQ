@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '../context/AuthContext';
 import { EmergencyProvider } from '../context/EmergencyContext';
+import { IncomingEmergencyAlert } from '../components/IncomingEmergencyAlert';
 import { Colors } from '../constants/colors';
 
 export default function RootLayout() {
@@ -47,6 +48,7 @@ export default function RootLayout() {
             }}
           />
         </Stack>
+        <IncomingEmergencyAlert />
       </EmergencyProvider>
     </AuthProvider>
   );

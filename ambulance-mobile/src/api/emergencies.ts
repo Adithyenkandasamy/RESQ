@@ -292,4 +292,11 @@ export const EmergenciesApi = {
       disclaimer: res.disclaimer,
     };
   },
+
+  async acceptDispatch(id: string): Promise<Emergency> {
+    const res = await apiClient<any>(`/emergencies/${id}/accept-dispatch`, {
+      method: 'POST',
+    });
+    return normalizeEmergency(res);
+  },
 };

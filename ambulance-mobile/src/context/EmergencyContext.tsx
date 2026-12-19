@@ -1,19 +1,31 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { Vibration } from 'react-native';
 import { Emergency, EmergencyCreatePayload, EmergencyStatus } from '../types/emergency';
 import { Hospital } from '../types/hospital';
 import { EmergenciesApi } from '../api/emergencies';
 import { socketService } from '../services/socket';
 import { useAuth } from './AuthContext';
 
+export interface IncomingEmergencyAlert {
+  emergency_id: string;
+  incident_type: string;
+  status: string;
+  incident_latitude?: number | null;
+  incident_longitude?: number | null;
+  occurred_at?: string;
+}
+
 interface EmergencyContextType {
   activeEmergency: Emergency | null;
   confirmedHospital: Hospital | null;
+  incomingAlert: IncomingEmergencyAlert | null;
   isLoading: boolean;
   refreshActiveEmergency: () => Promise<void>;
   createEmergency: (payload: EmergencyCreatePayload) => Promise<Emergency>;
   updateStatus: (status: EmergencyStatus, notes?: string) => Promise<void>;
   completeHandover: (notes?: string) => Promise<void>;
   clearActiveEmergency: () => void;
+  dismissIncomingAlert: () => void;
 }
 
 const EmergencyContext = createContext<EmergencyContextType | undefined>(undefined);
@@ -22,7 +34,17 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const { user, ambulance } = useAuth();
   const [activeEmergency, setActiveEmergency] = useState<Emergency | null>(null);
   const [confirmedHospital, setConfirmedHospital] = useState<Hospital | null>(null);
+  const [incomingAlert, setIncomingAlert] = useState<IncomingEmergencyAlert | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  const dismissIncomingAlert = useCallback(() => {
+    try {
+      Vibration.cancel();
+    } catch {
+      // Vibration unavailable on this platform
+    }
+    setIncomingAlert(null);
+  }, []);
 
   const fetchConfirmedHospital = useCallback(async (emergencyId: string) => {
     try {
@@ -144,6 +166,41 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
+    const handleEmergencyCreated = (event: {
+      occurred_at?: string;
+      data?: Record<string, unknown>;
+    }) => {
+      const data = event?.data ?? {};
+      const emergencyId = String(data.emergency_id ?? '');
+      if (!emergencyId) return;
+
+      const assignedId = data.assigned_ambulance_id
+        ? String(data.assigned_ambulance_id)
+        : null;
+      // Show alert if unassigned (citizen SOS) or assigned specifically to this ambulance
+      if (assignedId && ambulance?.id && assignedId !== ambulance.id) {
+        return;
+      }
+
+      setIncomingAlert({
+        emergency_id: emergencyId,
+        incident_type: String(data.incident_type ?? 'EMERGENCY'),
+        status: String(data.status ?? 'CREATED'),
+        incident_latitude:
+          typeof data.incident_latitude === 'number' ? data.incident_latitude : null,
+        incident_longitude:
+          typeof data.incident_longitude === 'number' ? data.incident_longitude : null,
+        occurred_at: event?.occurred_at,
+      });
+
+      // Trigger repeating urgent vibration until crew dismisses or accepts
+      try {
+        Vibration.vibrate([0, 600, 300, 600, 300, 600], true);
+      } catch {
+        // Vibration unavailable on this platform
+      }
+    };
+
     const handleHandoverConfirmed = async () => {
       setActiveEmergency(null);
       setConfirmedHospital(null);
@@ -151,6 +208,8 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await refreshActiveEmergency();
     };
 
+    socketService.on('emergency.created', handleEmergencyCreated);
+    socketService.on('ambulance.dispatch.offer', handleEmergencyCreated);
     socketService.on('hospital.assigned', handleHospitalAssigned);
     socketService.on('emergency.status.updated', handleStatusUpdated);
     socketService.on('emergency.location_updated', handleLocationUpdated);
@@ -162,13 +221,20 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
 
     return () => {
+      socketService.off('emergency.created', handleEmergencyCreated);
+      socketService.off('ambulance.dispatch.offer', handleEmergencyCreated);
       socketService.off('hospital.assigned', handleHospitalAssigned);
       socketService.off('emergency.status.updated', handleStatusUpdated);
       socketService.off('emergency.location_updated', handleLocationUpdated);
       socketService.off('emergency.handover_confirmed', handleHandoverConfirmed);
       unsubscribeReconnect();
+      try {
+        Vibration.cancel();
+      } catch {
+        // Ignore
+      }
     };
-  }, [refreshActiveEmergency]);
+  }, [refreshActiveEmergency, ambulance?.id]);
 
   const activeEmergencyId = activeEmergency?.id;
   const confirmedHospitalId = activeEmergency?.confirmed_hospital_id;
@@ -252,12 +318,14 @@ export const EmergencyProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       value={{
         activeEmergency,
         confirmedHospital,
+        incomingAlert,
         isLoading,
         refreshActiveEmergency,
         createEmergency,
         updateStatus,
         completeHandover,
         clearActiveEmergency,
+        dismissIncomingAlert,
       }}
     >
       {children}

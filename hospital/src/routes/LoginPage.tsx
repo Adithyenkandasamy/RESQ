@@ -103,11 +103,6 @@ export function LoginPage() {
                 )}
               >
                 <p>{errors.root.message}</p>
-                {errors.root.message?.toLowerCase().includes("pending") && (
-                  <p className="mt-1.5 text-[12px] text-[#78350F]">
-                    Tip: You can sign in with the Administrator account (<strong>admin@ercs.org</strong> / <strong>Admin123!</strong>) to review and approve the hospital application.
-                  </p>
-                )}
               </div>
             )}
 

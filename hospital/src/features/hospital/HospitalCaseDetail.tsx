@@ -5,7 +5,7 @@ import { AppShell } from "../../components/AppShell";
 import { PageHeader } from "../../components/PageHeader";
 import { StatusBadge } from "../../components/StatusBadge";
 import { SkeletonCard } from "../../components/Skeleton";
-import { getEmergency, getEmergencyHistory } from "../../api/emergencies";
+import { getEmergency, getEmergencyHistory, getEmergencyTracking } from "../../api/emergencies";
 
 export function HospitalCaseDetail() {
   const { id } = useParams<{ id: string }>();
@@ -24,6 +24,14 @@ export function HospitalCaseDetail() {
     queryKey: ["emergency-history", id],
     queryFn: () => getEmergencyHistory(id!),
     enabled: Boolean(id),
+  });
+
+  const { data: tracking } = useQuery({
+    queryKey: ["emergency-tracking", id],
+    queryFn: () => getEmergencyTracking(id!),
+    enabled: Boolean(id),
+    refetchInterval: 10_000,
+    retry: false,
   });
 
   if (loadingEmergency) {
@@ -113,19 +121,94 @@ export function HospitalCaseDetail() {
             </p>
           </div>
 
-          {/* Patient Condition Photo */}
-          {((patientInfo as any)?.image_url || ((patientInfo as any)?.images && (patientInfo as any).images[0])) && (
-            <div className="rounded-md border border-outline-variant bg-surface p-3">
-              <span className="text-xs font-bold text-navy block mb-2">
-                📷 Patient Condition Photograph Transmitted from Field:
-              </span>
-              <img
-                src={(patientInfo as any)?.image_url || (patientInfo as any).images[0]}
-                alt="Patient condition photograph"
-                className="max-h-80 rounded-md border border-outline-variant object-contain shadow-xs bg-black/5"
-              />
+          {/* Live Ambulance Tracking */}
+          {tracking?.assigned_ambulance && (
+            <div className="rounded-md border border-blue-200 bg-blue-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-blue-600 animate-pulse" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                    Live Ambulance Tracking — {tracking.assigned_ambulance.registration_identifier}
+                  </span>
+                </div>
+                <span className="rounded-full bg-white border border-blue-200 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700">
+                  {tracking.assigned_ambulance.operational_status}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-navy">
+                <div>
+                  <span className="text-navy-secondary block">Coordinates</span>
+                  <span className="font-mono font-semibold">
+                    {tracking.assigned_ambulance.latitude != null &&
+                    tracking.assigned_ambulance.longitude != null
+                      ? `${tracking.assigned_ambulance.latitude.toFixed(5)}, ${tracking.assigned_ambulance.longitude.toFixed(5)}`
+                      : "Awaiting GPS signal"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-navy-secondary block">Distance to Scene</span>
+                  <span className="font-semibold">
+                    {tracking.assigned_ambulance.distance_km != null
+                      ? `${tracking.assigned_ambulance.distance_km} km`
+                      : "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-navy-secondary block">Last GPS Update</span>
+                  <span className="font-medium">
+                    {tracking.assigned_ambulance.location_updated_at
+                      ? new Date(tracking.assigned_ambulance.location_updated_at).toLocaleTimeString()
+                      : "—"}
+                  </span>
+                </div>
+              </div>
+              {tracking.assigned_ambulance.latitude != null &&
+                tracking.assigned_ambulance.longitude != null && (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${tracking.assigned_ambulance.latitude},${tracking.assigned_ambulance.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-3 inline-flex items-center gap-1 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                  >
+                    Track Live Location in Google Maps →
+                  </a>
+                )}
             </div>
           )}
+
+          {/* Patient & Scene Photos Gallery */}
+          {(() => {
+            const rawImages: string[] = Array.isArray((patientInfo as any)?.images)
+              ? (patientInfo as any).images
+              : [];
+            const single = (patientInfo as any)?.image_url;
+            const gallery = single && !rawImages.includes(single) ? [single, ...rawImages] : rawImages;
+            if (gallery.length === 0) return null;
+            return (
+              <div className="rounded-md border border-outline-variant bg-surface p-3">
+                <span className="text-xs font-bold text-navy block mb-2">
+                  Patient & Scene Photographs ({gallery.length})
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {gallery.map((src, idx) => (
+                    <a
+                      key={idx}
+                      href={src}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block overflow-hidden rounded-md border border-outline-variant bg-black/5"
+                    >
+                      <img
+                        src={src}
+                        alt={`Scene or patient photograph ${idx + 1}`}
+                        className="h-56 w-full object-cover"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Audio Transcript (ElevenLabs) */}
           {transcript && (
@@ -176,7 +259,15 @@ export function HospitalCaseDetail() {
                 Object.entries(handoverSummary).map(([key, val]) => (
                   <div key={key} className="rounded bg-surface p-3 border border-outline-variant">
                     <span className="font-bold text-primary uppercase block mb-1">{key}</span>
-                    <p className="text-navy">{String(val)}</p>
+                    <p className="text-navy break-words">
+                      {val == null || val === ""
+                        ? "—"
+                        : typeof val === "object"
+                        ? Object.keys(val as Record<string, unknown>).length === 0
+                          ? "Not recorded"
+                          : JSON.stringify(val)
+                        : String(val)}
+                    </p>
                   </div>
                 ))
               ) : (
@@ -208,14 +299,30 @@ export function HospitalCaseDetail() {
             {/* 2. Ambulance Location */}
             <div className="rounded border border-outline-variant bg-surface p-3">
               <span className="font-semibold text-navy-secondary block mb-1">B. Ambulance Unit Telemetry</span>
-              <p className="font-medium text-navy">
-                {emergency.ambulance_latitude && emergency.ambulance_longitude
-                  ? `Lat: ${emergency.ambulance_latitude.toFixed(5)}, Lng: ${emergency.ambulance_longitude.toFixed(5)}`
-                  : "Unit streaming active"}
-              </p>
-              <span className="text-[10px] text-navy-secondary block mt-1">
-                Last Telemetry: {emergency.ambulance_location_updated_at ? new Date(emergency.ambulance_location_updated_at).toLocaleTimeString() : "Live"}
-              </span>
+              {tracking?.assigned_ambulance ? (
+                <>
+                  <p className="font-medium text-navy">
+                    {tracking.assigned_ambulance.registration_identifier}:{" "}
+                    {tracking.assigned_ambulance.latitude != null &&
+                    tracking.assigned_ambulance.longitude != null
+                      ? `Lat: ${tracking.assigned_ambulance.latitude.toFixed(5)}, Lng: ${tracking.assigned_ambulance.longitude.toFixed(5)}`
+                      : "Awaiting GPS signal"}
+                  </p>
+                  <span className="text-[10px] text-navy-secondary block mt-1">
+                    Last Telemetry:{" "}
+                    {tracking.assigned_ambulance.location_updated_at
+                      ? new Date(tracking.assigned_ambulance.location_updated_at).toLocaleTimeString()
+                      : "Not reported yet"}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium text-amber-700">No ambulance assigned yet</p>
+                  <span className="text-[10px] text-navy-secondary block mt-1">
+                    Waiting for an ambulance crew to accept dispatch
+                  </span>
+                </>
+              )}
             </div>
 
             {/* 3. Hospital Destination */}

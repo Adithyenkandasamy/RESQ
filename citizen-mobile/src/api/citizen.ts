@@ -77,4 +77,14 @@ export const CitizenApi = {
   getTracking(emergencyId: string): Promise<TrackingResponse> {
     return apiRequest<TrackingResponse>(`/emergencies/${emergencyId}/tracking`);
   },
+
+  uploadImage(
+    emergencyId: string,
+    imageUrl: string
+  ): Promise<{ emergency_id: string; total_images: number; images: string[] }> {
+    return apiRequest(`/emergencies/${emergencyId}/images`, {
+      method: 'POST',
+      body: { image_url: imageUrl },
+    });
+  },
 };
