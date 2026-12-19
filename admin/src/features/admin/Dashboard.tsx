@@ -139,7 +139,7 @@ export function AdminDashboard() {
       <div className="space-y-6">
         <PageHeader
           title="Command Center"
-          subtitle="Real-time hospital capacity, fleet readiness, and emergency operations."
+          subtitle="Hospital intake status, ambulance availability, and emergency operations. Hospital status is reported by each facility."
           actions={
             <div className="flex flex-wrap items-center gap-2.5">
               {lastUpdated && (
@@ -154,7 +154,7 @@ export function AdminDashboard() {
                   }`}
                 />
                 <span className="text-navy text-[11px] font-semibold">
-                  {isLive ? "Live · Socket.IO" : "Auto-syncing"}
+                  {isLive ? "Connected updates" : "Polling updates"}
                 </span>
               </div>
               <button

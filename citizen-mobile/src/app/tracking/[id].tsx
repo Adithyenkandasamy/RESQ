@@ -147,10 +147,10 @@ export default function TrackingScreen() {
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.caseId}>Case {data.emergency_id.slice(0, 8).toUpperCase()}</Text>
-          <Text style={styles.type}>SOS Sent · {data.status}</Text>
+          <Text style={styles.type}>Request status · {data.status.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}</Text>
         </View>
         <StatusBadge
-          label={connected ? 'LIVE' : 'POLLING'}
+          label={connected ? 'CONNECTED' : 'RECONNECTING'}
           tone={connected ? 'success' : 'warning'}
         />
       </View>
@@ -180,20 +180,20 @@ export default function TrackingScreen() {
         {amb ? (
           <View style={styles.detailBlock}>
             <Text style={styles.unit}>{amb.registration_identifier}</Text>
-            <StatusBadge label={amb.operational_status} tone="info" />
+            <StatusBadge label={amb.operational_status.replace(/_/g, ' ')} tone="info" />
             <Text style={styles.muted}>
               Distance:{' '}
               {amb.distance_km != null ? `${amb.distance_km.toFixed(2)} km away` : 'Waiting for GPS'}
             </Text>
             <Text style={styles.coords}>
               {amb.latitude != null && amb.longitude != null
-                ? `Live GPS: ${amb.latitude.toFixed(5)}, ${amb.longitude.toFixed(5)}`
-                : 'Driver GPS will appear here once moving.'}
+                ? `Last reported GPS: ${amb.latitude.toFixed(5)}, ${amb.longitude.toFixed(5)}`
+                : 'Ambulance GPS has not been reported yet.'}
             </Text>
           </View>
         ) : (
           <Text style={styles.muted}>
-            Alert sent to nearby verified ambulances. Waiting for a driver to accept...
+            Request submitted. Waiting for a verified ambulance crew to accept.
           </Text>
         )}
       </Card>

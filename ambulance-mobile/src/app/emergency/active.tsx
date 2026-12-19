@@ -304,7 +304,7 @@ export default function ActiveEmergencyScreen() {
             )}
 
             <AppButton
-              title="Open Google Maps GPS Navigation"
+              title="Review Hospital Route"
               onPress={openNavigation}
               icon={<Navigation size={18} color="#FFFFFF" />}
               style={styles.navButton}

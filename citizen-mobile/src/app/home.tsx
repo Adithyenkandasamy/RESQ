@@ -18,6 +18,8 @@ export default function HomeScreen() {
   const params = useLocalSearchParams<{ lat?: string; lng?: string }>();
 
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locationSource, setLocationSource] = useState<'gps' | 'map' | null>(null);
+  const [locationAccuracy, setLocationAccuracy] = useState<number | null>(null);
   const [locating, setLocating] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -29,6 +31,8 @@ export default function HomeScreen() {
       const lng = Number(params.lng);
       if (Number.isFinite(lat) && Number.isFinite(lng)) {
         setCoords({ latitude: lat, longitude: lng });
+        setLocationSource('map');
+        setLocationAccuracy(null);
         setLocating(false);
         setError('');
       }
@@ -51,6 +55,8 @@ export default function HomeScreen() {
               latitude: pos.coords.latitude,
               longitude: pos.coords.longitude,
             });
+            setLocationSource('gps');
+            setLocationAccuracy(pos.coords.accuracy ?? null);
           }
         }
       } catch {
@@ -147,14 +153,14 @@ export default function HomeScreen() {
           <View style={{ flex: 1 }}>
             <Text style={styles.locationPillTitle}>
               {coords
-                ? 'Pinned Emergency Location'
+                ? locationSource === 'map' ? 'Map pin selected' : 'Current device GPS location'
                 : locating
                 ? 'Finding your spot…'
                 : 'Set Location on Map'}
             </Text>
             <Text style={styles.locationPillSub}>
               {coords
-                ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)} · Tap to change`
+                ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)}${locationAccuracy != null ? ` · accuracy ±${Math.round(locationAccuracy)} m` : ''} · Tap to review`
                 : 'Tap to drop pin inside app'}
             </Text>
           </View>

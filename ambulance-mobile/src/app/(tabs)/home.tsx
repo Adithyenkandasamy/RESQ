@@ -288,7 +288,7 @@ export default function HomeScreen() {
             <Text style={[styles.coordsText, { color: theme.text }]}>
               {currentGps
                 ? `${currentGps.latitude.toFixed(5)}, ${currentGps.longitude.toFixed(5)}`
-                : ambulance?.latitude && ambulance?.longitude
+                : ambulance?.latitude != null && ambulance?.longitude != null
                 ? `${ambulance.latitude.toFixed(5)}, ${ambulance.longitude.toFixed(5)} (last saved)`
                 : 'Acquiring GPS location…'}
             </Text>
