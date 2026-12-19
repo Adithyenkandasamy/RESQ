@@ -7,7 +7,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.enums import AmbulanceStatus, EmergencyStatus, UserRole
+from app.models.enums import AmbulanceStatus, EmergencyStatus, UserRole, VerificationStatus
 
 
 class AdminDashboardResponse(BaseModel):
@@ -57,8 +57,9 @@ class AdminAmbulanceResponse(BaseModel):
     registration_identifier: str
     contact_number: str | None = None
     operational_status: AmbulanceStatus
-    current_latitude: float | None = None
-    current_longitude: float | None = None
+    verification_status: VerificationStatus = VerificationStatus.APPROVED
+    latitude: float | None = None
+    longitude: float | None = None
     created_at: datetime
     updated_at: datetime
 

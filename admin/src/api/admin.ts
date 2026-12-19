@@ -11,8 +11,9 @@ export interface AdminAmbulance {
   registration_identifier: string;
   contact_number: string | null;
   operational_status: string;
-  current_latitude: number | null;
-  current_longitude: number | null;
+  verification_status: string;
+  latitude: number | null;
+  longitude: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -75,6 +76,14 @@ export function listAdminAmbulances(params?: {
   search?: string;
 }): Promise<AdminAmbulance[]> {
   return apiGet<AdminAmbulance[]>("/api/v1/admin/ambulances", { params });
+}
+
+export function approveAdminAmbulance(ambulanceId: string): Promise<AdminAmbulance> {
+  return apiPost<AdminAmbulance>(`/api/v1/admin/ambulances/${ambulanceId}/approve`);
+}
+
+export function rejectAdminAmbulance(ambulanceId: string): Promise<AdminAmbulance> {
+  return apiPost<AdminAmbulance>(`/api/v1/admin/ambulances/${ambulanceId}/reject`);
 }
 
 export function listAdminUsers(params?: {

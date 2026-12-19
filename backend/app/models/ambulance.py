@@ -11,7 +11,7 @@ from sqlalchemy import Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
-from app.models.enums import AmbulanceStatus
+from app.models.enums import AmbulanceStatus, VerificationStatus
 
 if TYPE_CHECKING:
     from app.models.emergency import Emergency
@@ -36,6 +36,11 @@ class Ambulance(Base):
     operational_status: Mapped[AmbulanceStatus] = mapped_column(
         SAEnum(AmbulanceStatus, native_enum=False, length=50),
         default=AmbulanceStatus.AVAILABLE,
+        nullable=False,
+    )
+    verification_status: Mapped[VerificationStatus] = mapped_column(
+        SAEnum(VerificationStatus, native_enum=False, length=50),
+        default=VerificationStatus.APPROVED,
         nullable=False,
     )
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)

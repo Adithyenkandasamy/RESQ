@@ -34,6 +34,18 @@ export interface MediaUploadSignature {
   allowed_formats: string[];
 }
 
+export interface DispatchAcceptResponse {
+  emergency_id: string;
+  incident_type: string;
+  incident_description: string | null;
+  patient_info: Record<string, unknown>;
+  incident_latitude: number | null;
+  incident_longitude: number | null;
+  status: string;
+  assigned_ambulance_id: string;
+  ambulance_identifier: string;
+}
+
 export const AmbulanceApi = {
   async getCurrentAmbulance(): Promise<Ambulance> {
     return apiClient<Ambulance>('/ambulances/me', {
@@ -78,6 +90,13 @@ export const AmbulanceApi = {
     return apiClient<MediaUploadSignature>(
       `/emergencies/${emergencyId}/media/upload-signature`,
       { method: 'GET' }
+    );
+  },
+
+  async acceptDispatch(emergencyId: string): Promise<DispatchAcceptResponse> {
+    return apiClient<DispatchAcceptResponse>(
+      `/emergencies/${emergencyId}/accept-dispatch`,
+      { method: 'POST' }
     );
   },
 };

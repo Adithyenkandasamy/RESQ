@@ -31,6 +31,14 @@ class HospitalStatus(str, Enum):
     REJECTED = "REJECTED"
 
 
+class VerificationStatus(str, Enum):
+    """One-time verification status for ambulance units."""
+
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
 class AmbulanceStatus(str, Enum):
     """Operational status of an ambulance."""
 

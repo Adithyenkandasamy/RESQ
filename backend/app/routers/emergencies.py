@@ -15,18 +15,19 @@ from fastapi import (
     File,
     HTTPException,
     Query,
-    Request,
     UploadFile,
     status,
 )
 from pydantic import BaseModel
-from sqlalchemy import func, inspect, select
+from sqlalchemy import func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.core.auth import get_current_user
 from app.core.socket import (
+    notify_dispatch_assigned,
+    notify_dispatch_offer,
     notify_emergency_created,
     notify_emergency_location_updated,
     notify_emergency_status_updated,
@@ -34,13 +35,16 @@ from app.core.socket import (
     notify_hospital_request_created,
 )
 from app.database import get_db_session
+from app.models.ambulance import Ambulance
 from app.models.emergency import Emergency
 from app.models.emergency_history import EmergencyHistory
 from app.models.enums import (
     ALLOWED_STATUS_TRANSITIONS,
+    AmbulanceStatus,
     EmergencyStatus,
     HospitalRequestStatus,
     UserRole,
+    VerificationStatus,
     can_transition,
 )
 from app.models.hospital import Hospital
@@ -76,7 +80,7 @@ from app.services.groq import (
     generate_first_aid,
     generate_handover,
 )
-from app.services.hospital_matching import HospitalMatchingService
+from app.services.hospital_matching import HospitalMatchingService, haversine_distance
 
 logger = logging.getLogger(__name__)
 
@@ -269,149 +273,159 @@ async def _run_hospital_matching_bg(emergency_id: uuid.UUID) -> None:
         logger.warning("Background hospital matching notice: %s", exc)
 
 
-# Lightweight per-IP rate limiting for unauthenticated citizen SOS requests
-_SOS_RATE_BUCKETS: dict[str, list[datetime]] = {}
-_SOS_RATE_LIMIT = 5
-_SOS_RATE_WINDOW = timedelta(seconds=60)
-
-
-class PublicEmergencyRequest(BaseModel):
-    """Citizen SOS emergency request payload."""
-
-    incident_type: str
-    description: str | None = None
-    caller_name: str | None = None
-    caller_phone: str | None = None
-    location_address: str | None = None
-    latitude: float | None = None
-    longitude: float | None = None
-
-
 @router.post(
-    "/public",
-    status_code=status.HTTP_201_CREATED,
-    summary="Submit a rate-limited citizen SOS emergency request",
+    "/{emergency_id}/accept-dispatch",
+    summary="Atomically accept an unassigned citizen emergency dispatch",
 )
-async def create_public_emergency(
-    payload: PublicEmergencyRequest,
-    request: Request,
-    background_tasks: BackgroundTasks,
+async def accept_dispatch(
+    emergency_id: uuid.UUID,
     session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, object]:
-    """Allow citizens to request emergency help with IP rate limiting."""
-    client_ip = request.client.host if request.client else "unknown"
-    now = datetime.now(timezone.utc)
-    recent = [ts for ts in _SOS_RATE_BUCKETS.get(client_ip, []) if now - ts < _SOS_RATE_WINDOW]
-    if len(recent) >= _SOS_RATE_LIMIT:
+    """Allow a verified ambulance crew to atomically claim an unassigned emergency."""
+    if current_user.role != UserRole.AMBULANCE_CREW or current_user.ambulance_id is None:
         raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many emergency requests from this address. Please dial 108 or 112 directly.",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only verified ambulance crew members can accept dispatch alerts.",
         )
-    recent.append(now)
-    _SOS_RATE_BUCKETS[client_ip] = recent
 
-    if payload.latitude is not None and not (-90.0 <= payload.latitude <= 90.0):
-        raise HTTPException(status_code=422, detail="Invalid latitude coordinate.")
-    if payload.longitude is not None and not (-180.0 <= payload.longitude <= 180.0):
-        raise HTTPException(status_code=422, detail="Invalid longitude coordinate.")
-
-    # Reuse or create dedicated system citizen SOS account for FK attribution
-    citizen_email = "citizen-sos@ercs.local"
-    res = await session.execute(select(User).where(User.email == citizen_email))
-    citizen_user = res.scalar_one_or_none()
-    if citizen_user is None:
-        from app.core.security import hash_password
-
-        citizen_user = User(
-            email=citizen_email,
-            password_hash=hash_password(str(uuid.uuid4())),
-            role=UserRole.CITIZEN,
-            is_active=True,
+    ambulance = await session.get(Ambulance, current_user.ambulance_id)
+    if ambulance is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ambulance not found.")
+    if ambulance.verification_status != VerificationStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your ambulance unit must be verified by an administrator before accepting dispatches.",
         )
-        session.add(citizen_user)
-        await session.flush()
 
-    patient_info: dict[str, Any] = {}
-    if payload.caller_name:
-        patient_info["name"] = payload.caller_name.strip()[:120]
-    if payload.caller_phone:
-        patient_info["phone"] = payload.caller_phone.strip()[:40]
-    if payload.location_address:
-        patient_info["location_address"] = payload.location_address.strip()[:300]
-
-    emergency = Emergency(
-        created_by_id=citizen_user.id,
-        incident_type=payload.incident_type.strip().upper()[:100] or "OTHER",
-        incident_description=(payload.description or "").strip()[:1000] or None,
-        patient_info=patient_info,
-        incident_latitude=payload.latitude,
-        incident_longitude=payload.longitude,
-        location_captured_at=now if payload.latitude is not None else None,
-        status=EmergencyStatus.CREATED,
+    # Atomic conditional update prevents two ambulances from double-claiming one patient
+    stmt = (
+        update(Emergency)
+        .where(Emergency.id == emergency_id, Emergency.assigned_ambulance_id.is_(None))
+        .values(
+            assigned_ambulance_id=ambulance.id,
+            updated_at=datetime.now(timezone.utc),
+        )
     )
-    session.add(emergency)
-    await session.flush()
+    result = await session.execute(stmt)
+    if result.rowcount == 0:
+        existing = await session.get(Emergency, emergency_id)
+        if existing is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This emergency has already been accepted by another ambulance.",
+        )
 
+    ambulance.operational_status = AmbulanceStatus.EN_ROUTE
+    ambulance.updated_at = datetime.now(timezone.utc)
     session.add(
         EmergencyHistory(
-            emergency_id=emergency.id,
-            actor_user_id=citizen_user.id,
-            event_type="CITIZEN_SOS_CREATED",
-            previous_status=None,
-            new_status=EmergencyStatus.CREATED.value,
-            details={"notes": "Citizen SOS emergency request submitted"},
+            emergency_id=emergency_id,
+            actor_user_id=current_user.id,
+            event_type="AMBULANCE_ASSIGNED",
+            details={"ambulance_id": str(ambulance.id), "unit": ambulance.registration_identifier},
         )
     )
     await session.commit()
-    await session.refresh(emergency)
 
-    await notify_emergency_created(
+    emergency = await session.get(Emergency, emergency_id)
+    assert emergency is not None
+
+    await notify_dispatch_assigned(
         emergency_id=emergency.id,
-        status=emergency.status.value,
-        incident_type=emergency.incident_type,
-        assigned_ambulance_id=None,
-        incident_latitude=emergency.incident_latitude,
-        incident_longitude=emergency.incident_longitude,
+        ambulance_id=ambulance.id,
+        ambulance_identifier=ambulance.registration_identifier,
+        ambulance_latitude=ambulance.latitude,
+        ambulance_longitude=ambulance.longitude,
     )
-    if emergency.incident_latitude is not None and emergency.incident_longitude is not None:
-        background_tasks.add_task(_run_hospital_matching_bg, emergency.id)
 
     return {
-        "id": str(emergency.id),
+        "emergency_id": str(emergency.id),
         "incident_type": emergency.incident_type,
+        "incident_description": emergency.incident_description,
+        "patient_info": emergency.patient_info,
+        "incident_latitude": emergency.incident_latitude,
+        "incident_longitude": emergency.incident_longitude,
         "status": emergency.status.value,
-        "created_at": emergency.created_at.isoformat(),
-        "updated_at": emergency.updated_at.isoformat(),
-        "message": "Emergency SOS request received by RESQ dispatch.",
+        "assigned_ambulance_id": str(ambulance.id),
+        "ambulance_identifier": ambulance.registration_identifier,
     }
 
 
 @router.get(
-    "/public/{emergency_id}",
-    summary="Check non-sensitive status of a citizen SOS request",
+    "/{emergency_id}/tracking",
+    summary="Authorized live tracking view for a citizen, driver, hospital, or admin",
 )
-async def get_public_emergency_status(
+async def get_emergency_tracking(
     emergency_id: uuid.UUID,
     session: AsyncSession = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, object]:
-    """Return non-PII lifecycle status for a citizen SOS tracking screen."""
+    """Return authoritative emergency status and live assigned ambulance GPS."""
     emergency = await session.get(Emergency, emergency_id)
     if emergency is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Emergency request not found.",
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
+
+    allowed = (
+        current_user.role == UserRole.ADMIN
+        or emergency.created_by_id == current_user.id
+        or (
+            current_user.role == UserRole.AMBULANCE_CREW
+            and current_user.ambulance_id is not None
+            and emergency.assigned_ambulance_id == current_user.ambulance_id
         )
+        or (
+            current_user.role == UserRole.HOSPITAL_STAFF
+            and current_user.hospital_id is not None
+            and emergency.confirmed_hospital_id == current_user.hospital_id
+        )
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not authorized to track this emergency.",
+        )
+
+    amb_data: dict[str, object] | None = None
+    distance_km: float | None = None
+    if emergency.assigned_ambulance_id is not None:
+        ambulance = await session.get(Ambulance, emergency.assigned_ambulance_id)
+        if ambulance is not None:
+            if (
+                emergency.incident_latitude is not None
+                and emergency.incident_longitude is not None
+                and ambulance.latitude is not None
+                and ambulance.longitude is not None
+            ):
+                distance_km = haversine_distance(
+                    emergency.incident_latitude,
+                    emergency.incident_longitude,
+                    ambulance.latitude,
+                    ambulance.longitude,
+                )
+            amb_data = {
+                "id": str(ambulance.id),
+                "registration_identifier": ambulance.registration_identifier,
+                "operational_status": ambulance.operational_status.value,
+                "latitude": ambulance.latitude,
+                "longitude": ambulance.longitude,
+                "location_updated_at": ambulance.location_updated_at.isoformat()
+                if ambulance.location_updated_at
+                else None,
+                "distance_km": distance_km,
+            }
+
     return {
-        "id": str(emergency.id),
+        "emergency_id": str(emergency.id),
         "incident_type": emergency.incident_type,
         "status": emergency.status.value,
-        "assigned_ambulance_id": str(emergency.assigned_ambulance_id)
-        if emergency.assigned_ambulance_id
-        else None,
+        "incident_latitude": emergency.incident_latitude,
+        "incident_longitude": emergency.incident_longitude,
+        "assigned_ambulance": amb_data,
         "confirmed_hospital_id": str(emergency.confirmed_hospital_id)
         if emergency.confirmed_hospital_id
         else None,
-        "created_at": emergency.created_at.isoformat(),
         "updated_at": emergency.updated_at.isoformat(),
     }
 
@@ -483,19 +497,21 @@ async def create_emergency(
 ) -> EmergencyResponse:
     """Create an emergency case.
 
-    Permitted for AMBULANCE_CREW and ADMIN users.
+    Permitted for CITIZEN, AMBULANCE_CREW, and ADMIN users.
+    When created by a CITIZEN, nearby verified AVAILABLE ambulances are alerted directly.
     """
-    if current_user.role not in (UserRole.ADMIN, UserRole.AMBULANCE_CREW):
+    if current_user.role not in (UserRole.ADMIN, UserRole.AMBULANCE_CREW, UserRole.CITIZEN):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only ambulance crew and administrators can report emergency cases.",
+            detail="Only citizens, ambulance crew, and administrators can report emergency cases.",
         )
 
-    assigned_ambulance_id = (
-        payload.assigned_ambulance_id
-        if current_user.role == UserRole.ADMIN
-        else current_user.ambulance_id
-    )
+    if current_user.role == UserRole.ADMIN:
+        assigned_ambulance_id = payload.assigned_ambulance_id
+    elif current_user.role == UserRole.AMBULANCE_CREW:
+        assigned_ambulance_id = current_user.ambulance_id
+    else:
+        assigned_ambulance_id = None
 
     captured_at = payload.location_captured_at or (
         datetime.now(timezone.utc) if payload.incident_latitude is not None else None
@@ -547,6 +563,41 @@ async def create_emergency(
         incident_latitude=emergency.incident_latitude,
         incident_longitude=emergency.incident_longitude,
     )
+
+    # Track 2: when a citizen requests help, alert nearby verified AVAILABLE ambulances directly
+    if current_user.role == UserRole.CITIZEN:
+        amb_stmt = select(Ambulance).where(
+            Ambulance.verification_status == VerificationStatus.APPROVED,
+            Ambulance.operational_status == AmbulanceStatus.AVAILABLE,
+        )
+        available_units = list((await session.execute(amb_stmt)).scalars().all())
+        ranked: list[tuple[float, Ambulance]] = []
+        for unit in available_units:
+            dist = 9999.0
+            if (
+                emergency.incident_latitude is not None
+                and emergency.incident_longitude is not None
+                and unit.latitude is not None
+                and unit.longitude is not None
+            ):
+                dist = haversine_distance(
+                    emergency.incident_latitude,
+                    emergency.incident_longitude,
+                    unit.latitude,
+                    unit.longitude,
+                )
+            if dist <= 10.0 or dist == 9999.0:
+                ranked.append((dist, unit))
+        ranked.sort(key=lambda pair: pair[0])
+        for dist, unit in ranked[:5]:
+            await notify_dispatch_offer(
+                emergency_id=emergency.id,
+                ambulance_id=unit.id,
+                incident_type=emergency.incident_type,
+                distance_km=None if dist == 9999.0 else dist,
+                incident_latitude=emergency.incident_latitude,
+                incident_longitude=emergency.incident_longitude,
+            )
 
     # Trigger post-booking AI background task asynchronously
     background_tasks.add_task(_run_post_booking_ai, emergency.id)

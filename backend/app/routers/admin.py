@@ -13,7 +13,13 @@ from app.core.auth import require_roles
 from app.database import get_db_session
 from app.models.ambulance import Ambulance
 from app.models.emergency import Emergency
-from app.models.enums import AmbulanceStatus, EmergencyStatus, HospitalStatus, UserRole
+from app.models.enums import (
+    AmbulanceStatus,
+    EmergencyStatus,
+    HospitalStatus,
+    UserRole,
+    VerificationStatus,
+)
 from app.models.hospital import Hospital
 from app.models.user import User
 from app.schemas.admin import (
@@ -336,6 +342,52 @@ async def update_admin_ambulance(
         ambulance.contact_number = payload.contact_number
     if payload.operational_status is not None:
         ambulance.operational_status = payload.operational_status
+    await session.commit()
+    await session.refresh(ambulance)
+    return AdminAmbulanceResponse.model_validate(ambulance)
+
+
+@router.post(
+    "/ambulances/{ambulance_id}/approve",
+    response_model=AdminAmbulanceResponse,
+    summary="Verify and approve an ambulance unit once",
+)
+async def approve_admin_ambulance(
+    ambulance_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> AdminAmbulanceResponse:
+    """Approve an ambulance unit so it can receive citizen dispatch alerts."""
+    ambulance = await session.get(Ambulance, ambulance_id)
+    if ambulance is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ambulance not found.",
+        )
+    ambulance.verification_status = VerificationStatus.APPROVED
+    await session.commit()
+    await session.refresh(ambulance)
+    return AdminAmbulanceResponse.model_validate(ambulance)
+
+
+@router.post(
+    "/ambulances/{ambulance_id}/reject",
+    response_model=AdminAmbulanceResponse,
+    summary="Reject an ambulance unit verification",
+)
+async def reject_admin_ambulance(
+    ambulance_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> AdminAmbulanceResponse:
+    """Reject an ambulance unit so it cannot receive citizen dispatch alerts."""
+    ambulance = await session.get(Ambulance, ambulance_id)
+    if ambulance is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ambulance not found.",
+        )
+    ambulance.verification_status = VerificationStatus.REJECTED
     await session.commit()
     await session.refresh(ambulance)
     return AdminAmbulanceResponse.model_validate(ambulance)

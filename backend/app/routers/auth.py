@@ -13,7 +13,7 @@ from app.core.auth import get_current_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.database import get_db_session
 from app.models.ambulance import Ambulance
-from app.models.enums import AmbulanceStatus, HospitalStatus, UserRole
+from app.models.enums import AmbulanceStatus, HospitalStatus, UserRole, VerificationStatus
 from app.models.hospital import Hospital
 from app.models.user import User
 from app.schemas.auth import (
@@ -59,6 +59,7 @@ async def register_ambulance_crew(
             registration_identifier=clean_ident,
             contact_number=payload.contact_number,
             operational_status=AmbulanceStatus.AVAILABLE,
+            verification_status=VerificationStatus.PENDING,
         )
         session.add(ambulance)
         await session.flush()

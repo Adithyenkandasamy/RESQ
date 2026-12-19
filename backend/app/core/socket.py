@@ -434,3 +434,51 @@ async def notify_handover_confirmed(
         await sio.emit("emergency.handover_confirmed", envelope, room=f"ambulance:{ambulance_id}")
     await sio.emit("emergency.handover_confirmed", envelope, room="admin")
 
+
+async def notify_dispatch_offer(
+    emergency_id: uuid.UUID,
+    ambulance_id: uuid.UUID,
+    incident_type: str,
+    distance_km: float | None,
+    incident_latitude: float | None,
+    incident_longitude: float | None,
+) -> None:
+    """Alert a nearby verified ambulance about a new citizen emergency."""
+    envelope = create_event_envelope(
+        event_type="ambulance.assignment.offered",
+        resource_id=str(emergency_id),
+        data={
+            "emergency_id": str(emergency_id),
+            "ambulance_id": str(ambulance_id),
+            "incident_type": incident_type,
+            "distance_km": distance_km,
+            "incident_latitude": incident_latitude,
+            "incident_longitude": incident_longitude,
+        },
+    )
+    await sio.emit("ambulance.assignment.offered", envelope, room=f"ambulance:{ambulance_id}")
+
+
+async def notify_dispatch_assigned(
+    emergency_id: uuid.UUID,
+    ambulance_id: uuid.UUID,
+    ambulance_identifier: str,
+    ambulance_latitude: float | None,
+    ambulance_longitude: float | None,
+) -> None:
+    """Broadcast accepted ambulance dispatch assignment to emergency, driver, and admin."""
+    envelope = create_event_envelope(
+        event_type="ambulance.assignment.created",
+        resource_id=str(emergency_id),
+        data={
+            "emergency_id": str(emergency_id),
+            "ambulance_id": str(ambulance_id),
+            "ambulance_identifier": ambulance_identifier,
+            "ambulance_latitude": ambulance_latitude,
+            "ambulance_longitude": ambulance_longitude,
+        },
+    )
+    await sio.emit("ambulance.assignment.created", envelope, room=f"emergency:{emergency_id}")
+    await sio.emit("ambulance.assignment.created", envelope, room=f"ambulance:{ambulance_id}")
+    await sio.emit("ambulance.assignment.created", envelope, room="admin")
+

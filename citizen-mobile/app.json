@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "RESQ Citizen",
+    "slug": "resq-citizen",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "resq-citizen",
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "RESQ needs your GPS location to send the nearest verified ambulance to you."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

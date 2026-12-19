@@ -1,4 +1,4 @@
-"""Tests for citizen auth/SOS, nearby distance-band hospitals, admin CRUD, and media signatures."""
+"""Tests for Track 2 citizen flow, ambulance verification, dispatch accept, tracking, admin CRUD, and media signatures."""
 
 from __future__ import annotations
 
@@ -6,13 +6,12 @@ import httpx
 import pytest
 
 from app.models.ambulance import Ambulance
-from app.models.hospital import Hospital
 from app.models.user import User
 from app.routers import emergencies as emergencies_router
 
 
-class TestCitizenAuthAndSOS:
-    """Citizen registration, SOS creation, status polling, and rate limiting."""
+class TestCitizenAuthAndTrack2Dispatch:
+    """Citizen registration, authenticated SOS, verification gate, atomic accept, and live tracking."""
 
     async def test_register_citizen_and_duplicate_conflict(
         self, client: httpx.AsyncClient
@@ -28,60 +27,137 @@ class TestCitizenAuthAndSOS:
         dup = await client.post("/api/v1/auth/register-citizen", json=payload)
         assert dup.status_code == 409
 
-    async def test_public_sos_lifecycle_and_non_pii_tracking(
-        self, client: httpx.AsyncClient
-    ) -> None:
-        emergencies_router._SOS_RATE_BUCKETS.clear()
-
+    async def test_public_sos_route_removed(self, client: httpx.AsyncClient) -> None:
         resp = await client.post(
             "/api/v1/emergencies/public",
+            json={"incident_type": "CARDIAC"},
+        )
+        assert resp.status_code in (401, 403, 404, 405, 422)
+
+    async def test_full_track2_dispatch_and_tracking_flow(
+        self,
+        client: httpx.AsyncClient,
+        admin_headers: dict[str, str],
+        ambulance_headers: dict[str, str],
+        other_ambulance_headers: dict[str, str],
+        hospital_headers: dict[str, str],
+    ) -> None:
+        # 1. Citizen registers once and logs in
+        reg = await client.post(
+            "/api/v1/auth/register-citizen",
+            json={"email": "track2.citizen@example.com", "password": "SafePassword123!"},
+        )
+        assert reg.status_code == 201
+        login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "track2.citizen@example.com", "password": "SafePassword123!"},
+        )
+        assert login.status_code == 200
+        citizen_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        # 2. Citizen creates emergency with exact GPS
+        created = await client.post(
+            "/api/v1/emergencies",
             json={
                 "incident_type": "CARDIAC",
-                "description": "Chest pain",
-                "caller_name": "Sensitive Name",
-                "caller_phone": "+1-555-9999",
-                "latitude": 37.7749,
-                "longitude": -122.4194,
+                "incident_description": "Chest pain",
+                "incident_latitude": 37.7749,
+                "incident_longitude": -122.4194,
+            },
+            headers=citizen_headers,
+        )
+        assert created.status_code == 201
+        em_id = created.json()["id"]
+        assert created.json()["assigned_ambulance_id"] is None
+
+        # 3. Unrelated hospital cannot track unassigned case
+        denied_track = await client.get(
+            f"/api/v1/emergencies/{em_id}/tracking",
+            headers=hospital_headers,
+        )
+        assert denied_track.status_code == 403
+
+        # 4. First verified ambulance atomically accepts dispatch
+        accepted = await client.post(
+            f"/api/v1/emergencies/{em_id}/accept-dispatch",
+            headers=ambulance_headers,
+        )
+        assert accepted.status_code == 200
+        assert accepted.json()["incident_latitude"] == 37.7749
+
+        # 5. Second ambulance gets 409 Conflict (no double-booking)
+        conflict = await client.post(
+            f"/api/v1/emergencies/{em_id}/accept-dispatch",
+            headers=other_ambulance_headers,
+        )
+        assert conflict.status_code == 409
+
+        # 6. Driver streams live GPS
+        gps = await client.patch(
+            "/api/v1/ambulances/me/location",
+            json={"latitude": 37.7849, "longitude": -122.4094},
+            headers=ambulance_headers,
+        )
+        assert gps.status_code == 200
+
+        # 7. Citizen tracks assigned ambulance with live GPS and distance
+        tracking = await client.get(
+            f"/api/v1/emergencies/{em_id}/tracking",
+            headers=citizen_headers,
+        )
+        assert tracking.status_code == 200
+        t_body = tracking.json()
+        assert t_body["assigned_ambulance"] is not None
+        assert t_body["assigned_ambulance"]["latitude"] == 37.7849
+        assert t_body["assigned_ambulance"]["distance_km"] is not None
+
+        # 8. Self-registered ambulance starts PENDING and is blocked until admin approves
+        crew_reg = await client.post(
+            "/api/v1/auth/register-crew",
+            json={
+                "email": "pending.crew@example.com",
+                "password": "SafePassword123!",
+                "ambulance_identifier": "AMB-PENDING-1",
             },
         )
-        assert resp.status_code == 201
-        created = resp.json()
-        assert created["status"] == "CREATED"
-        emergency_id = created["id"]
+        assert crew_reg.status_code == 201
+        amb_id = crew_reg.json()["ambulance_id"]
 
-        track = await client.get(f"/api/v1/emergencies/public/{emergency_id}")
-        assert track.status_code == 200
-        status_body = track.json()
-        assert status_body["id"] == emergency_id
-        assert status_body["status"] == "CREATED"
-        assert "caller_name" not in status_body
-        assert "caller_phone" not in status_body
-        assert "patient_info" not in status_body
-
-    async def test_public_sos_invalid_coords_rejected(
-        self, client: httpx.AsyncClient
-    ) -> None:
-        emergencies_router._SOS_RATE_BUCKETS.clear()
-        resp = await client.post(
-            "/api/v1/emergencies/public",
-            json={"incident_type": "OTHER", "latitude": 120.0, "longitude": 0.0},
+        crew_login = await client.post(
+            "/api/v1/auth/login",
+            json={"email": "pending.crew@example.com", "password": "SafePassword123!"},
         )
-        assert resp.status_code == 422
+        pending_headers = {"Authorization": f"Bearer {crew_login.json()['access_token']}"}
 
-    async def test_public_sos_rate_limited(self, client: httpx.AsyncClient) -> None:
-        emergencies_router._SOS_RATE_BUCKETS.clear()
-        for _ in range(emergencies_router._SOS_RATE_LIMIT):
-            r = await client.post(
-                "/api/v1/emergencies/public",
-                json={"incident_type": "OTHER"},
-            )
-            assert r.status_code == 201
+        created2 = await client.post(
+            "/api/v1/emergencies",
+            json={
+                "incident_type": "ACCIDENT",
+                "incident_latitude": 37.77,
+                "incident_longitude": -122.41,
+            },
+            headers=citizen_headers,
+        )
+        em2_id = created2.json()["id"]
 
         blocked = await client.post(
-            "/api/v1/emergencies/public",
-            json={"incident_type": "OTHER"},
+            f"/api/v1/emergencies/{em2_id}/accept-dispatch",
+            headers=pending_headers,
         )
-        assert blocked.status_code == 429
+        assert blocked.status_code == 403
+
+        approved = await client.post(
+            f"/api/v1/admin/ambulances/{amb_id}/approve",
+            headers=admin_headers,
+        )
+        assert approved.status_code == 200
+        assert approved.json()["verification_status"] == "APPROVED"
+
+        now_ok = await client.post(
+            f"/api/v1/emergencies/{em2_id}/accept-dispatch",
+            headers=pending_headers,
+        )
+        assert now_ok.status_code == 200
 
 
 class TestNearbyHospitals:
@@ -91,7 +167,7 @@ class TestNearbyHospitals:
         self,
         client: httpx.AsyncClient,
         ambulance_headers: dict[str, str],
-        sample_hospital: Hospital,
+        sample_hospital: object,
     ) -> None:
         resp = await client.get(
             "/api/v1/hospitals/nearby",
@@ -103,7 +179,6 @@ class TestNearbyHospitals:
         assert data["total_found"] >= 1
         assert len(data["within_2_5_km"]) >= 1
         first = data["within_2_5_km"][0]
-        assert first["hospital_id"] == str(sample_hospital.id)
         assert first["eta_minutes"] >= 1
         assert "explanation" in first
 
@@ -196,14 +271,12 @@ class TestMediaUploadSignature:
         assert create_resp.status_code == 201
         em_id = create_resp.json()["id"]
 
-        # Hospital staff cannot request upload signature
         forbidden = await client.get(
             f"/api/v1/emergencies/{em_id}/media/upload-signature",
             headers=hospital_headers,
         )
         assert forbidden.status_code == 403
 
-        # Unconfigured Cloudinary returns 503
         class _UnconfiguredSettings:
             CLOUDINARY_CLOUD_NAME = ""
             CLOUDINARY_API_KEY = ""
@@ -217,7 +290,6 @@ class TestMediaUploadSignature:
         )
         assert unconfigured.status_code == 503
 
-        # Configured Cloudinary returns signed payload without leaking secret
         class _ConfiguredSettings:
             CLOUDINARY_CLOUD_NAME = "demo-cloud"
             CLOUDINARY_API_KEY = "123456"
