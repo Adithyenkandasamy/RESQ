@@ -56,7 +56,7 @@ npm install                   # first time only
 cp .env.example .env          # optional
 npm run web                   # http://localhost:8081
 ```
-Platform shortcuts: `npm run android`, `npm run ios`, `npm run build:pwa`.
+Platform shortcuts: `npm run android`, `npm run ios`, `npm run web`.
 
 ---
 
