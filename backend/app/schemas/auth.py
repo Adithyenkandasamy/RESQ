@@ -51,3 +51,12 @@ class AmbulanceCrewRegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, description="Secure password (minimum 8 chars)")
     ambulance_identifier: str = Field(..., min_length=2, max_length=100, description="Vehicle or unit call sign")
     contact_number: str | None = Field(default=None, max_length=50, description="Contact phone number")
+
+
+class CitizenRegisterRequest(BaseModel):
+    """Registration payload for a citizen user account."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr = Field(..., description="Citizen email address")
+    password: str = Field(..., min_length=8, description="Secure password (minimum 8 chars)")

@@ -10,11 +10,12 @@ from enum import Enum
 
 
 class UserRole(str, Enum):
-    """Initial system user roles."""
+    """System user roles."""
 
     ADMIN = "ADMIN"
     HOSPITAL_STAFF = "HOSPITAL_STAFF"
     AMBULANCE_CREW = "AMBULANCE_CREW"
+    CITIZEN = "CITIZEN"
 
 
 class HospitalStatus(str, Enum):

@@ -1,10 +1,44 @@
-import { apiGet, apiPost } from "./client";
+import { apiGet, apiPatch, apiPost } from "./client";
 import type {
   AdminDashboardResponse,
   HospitalRegistrationDecision,
   HospitalRegistrationResponse,
   HospitalStatus,
 } from "./types";
+
+export interface AdminAmbulance {
+  id: string;
+  registration_identifier: string;
+  contact_number: string | null;
+  operational_status: string;
+  current_latitude: number | null;
+  current_longitude: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  hospital_id: string | null;
+  ambulance_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AdminEmergencySummary {
+  id: string;
+  incident_type: string;
+  status: string;
+  assigned_ambulance_id: string | null;
+  confirmed_hospital_id: string | null;
+  incident_latitude: number | null;
+  incident_longitude: number | null;
+  created_at: string;
+  updated_at: string;
+}
 
 export function getAdminDashboard(): Promise<AdminDashboardResponse> {
   return apiGet<AdminDashboardResponse>("/api/v1/admin/dashboard");
@@ -34,4 +68,32 @@ export function rejectHospitalRegistration(
     `/api/v1/admin/hospital-registrations/${hospitalId}/reject`,
     payload
   );
+}
+
+export function listAdminAmbulances(params?: {
+  status?: string;
+  search?: string;
+}): Promise<AdminAmbulance[]> {
+  return apiGet<AdminAmbulance[]>("/api/v1/admin/ambulances", { params });
+}
+
+export function listAdminUsers(params?: {
+  role?: string;
+  is_active?: boolean;
+}): Promise<AdminUser[]> {
+  return apiGet<AdminUser[]>("/api/v1/admin/users", { params });
+}
+
+export function updateAdminUser(
+  userId: string,
+  payload: { is_active?: boolean; role?: string }
+): Promise<AdminUser> {
+  return apiPatch<AdminUser>(`/api/v1/admin/users/${userId}`, payload);
+}
+
+export function listAdminEmergencies(params?: {
+  status?: string;
+  limit?: number;
+}): Promise<AdminEmergencySummary[]> {
+  return apiGet<AdminEmergencySummary[]>("/api/v1/admin/emergencies", { params });
 }

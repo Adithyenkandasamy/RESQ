@@ -18,6 +18,7 @@ from app.models.hospital import Hospital
 from app.models.user import User
 from app.schemas.auth import (
     AmbulanceCrewRegisterRequest,
+    CitizenRegisterRequest,
     LoginRequest,
     TokenResponse,
     UserResponse,
@@ -74,6 +75,40 @@ async def register_ambulance_crew(
     await session.refresh(new_user)
 
     logger.info("New ambulance crew registered: %s (unit=%s)", new_user.email, clean_ident)
+    return UserResponse.model_validate(new_user)
+
+
+@router.post(
+    "/register-citizen",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new citizen account",
+)
+async def register_citizen(
+    payload: CitizenRegisterRequest,
+    session: AsyncSession = Depends(get_db_session),
+) -> UserResponse:
+    """Register a normal citizen account for submitting and tracking emergency requests."""
+    normalized_email = payload.email.lower()
+    stmt = select(User).where(User.email == normalized_email)
+    res = await session.execute(stmt)
+    if res.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email address already exists.",
+        )
+
+    new_user = User(
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        role=UserRole.CITIZEN,
+        is_active=True,
+    )
+    session.add(new_user)
+    await session.commit()
+    await session.refresh(new_user)
+
+    logger.info("New citizen registered: %s", new_user.email)
     return UserResponse.model_validate(new_user)
 
 

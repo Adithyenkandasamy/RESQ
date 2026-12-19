@@ -26,6 +26,7 @@ from app.schemas.hospital import (
     HospitalResponse,
     HospitalUpdate,
 )
+from app.services.hospital_matching import HospitalMatchingService, haversine_distance
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,83 @@ async def list_hospitals(
         page_size=page_size,
         total_pages=total_pages,
     )
+
+
+@router.get(
+    "/nearby",
+    summary="List approved hospitals grouped by distance bands (2.5 km, 5 km, 10 km)",
+)
+async def list_nearby_hospitals(
+    lat: float = Query(..., ge=-90.0, le=90.0, description="Latitude"),
+    lng: float = Query(..., ge=-180.0, le=180.0, description="Longitude"),
+    incident_type: str = Query(default="EMERGENCY", max_length=100),
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(get_current_user),
+) -> dict[str, object]:
+    """Return approved hospitals grouped into 2.5 km, 5 km, and 10 km radius bands with ETA."""
+    stmt = select(Hospital).where(Hospital.status == HospitalStatus.APPROVED)
+    hospitals = list((await session.execute(stmt)).scalars().all())
+    required_caps = HospitalMatchingService.determine_clinical_requirements(incident_type)
+
+    within_2_5: list[dict[str, object]] = []
+    within_5: list[dict[str, object]] = []
+    within_10: list[dict[str, object]] = []
+
+    for h in hospitals:
+        if h.latitude is None or h.longitude is None:
+            continue
+        dist_km = haversine_distance(lat, lng, h.latitude, h.longitude)
+        if dist_km > 10.0:
+            continue
+        avail_score, avail_status = HospitalMatchingService.evaluate_availability(
+            h.reported_availability or {}
+        )
+        prox_score = HospitalMatchingService.calculate_proximity_score(dist_km)
+        hosp_caps = {c.strip().upper() for c in (h.capabilities or [])}
+        matched = [c for c in required_caps if c in hosp_caps]
+        cap_score = round((len(matched) / len(required_caps)) * 100.0, 1) if required_caps else 100.0
+        composite = round(0.45 * prox_score + 0.35 * cap_score + 0.20 * avail_score, 1)
+        eta_minutes = max(1, round((dist_km / 35.0) * 60.0))
+
+        entry: dict[str, object] = {
+            "hospital_id": str(h.id),
+            "name": h.name,
+            "address": h.address,
+            "contact_phone": h.contact_number,
+            "distance_km": dist_km,
+            "eta_minutes": eta_minutes,
+            "composite_score": composite,
+            "availability_status": avail_status,
+            "matched_capabilities": matched,
+            "reported_availability": h.reported_availability or {},
+            "explanation": (
+                f"{dist_km} km (~{eta_minutes} min), "
+                f"{len(matched)}/{len(required_caps)} required capabilities, "
+                f"status={avail_status}"
+            ),
+        }
+        if dist_km <= 2.5:
+            within_2_5.append(entry)
+        elif dist_km <= 5.0:
+            within_5.append(entry)
+        else:
+            within_10.append(entry)
+
+    def sort_key(item: dict[str, object]) -> tuple[float, float]:
+        return (-float(str(item["composite_score"])), float(str(item["distance_km"])))
+
+    within_2_5.sort(key=sort_key)
+    within_5.sort(key=sort_key)
+    within_10.sort(key=sort_key)
+
+    return {
+        "origin": {"latitude": lat, "longitude": lng},
+        "incident_type": incident_type,
+        "within_2_5_km": within_2_5,
+        "within_5_km": within_5,
+        "within_10_km": within_10,
+        "total_found": len(within_2_5) + len(within_5) + len(within_10),
+    }
 
 
 @router.post(

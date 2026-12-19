@@ -15,6 +15,7 @@ from fastapi import (
     File,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
@@ -266,6 +267,152 @@ async def _run_hospital_matching_bg(emergency_id: uuid.UUID) -> None:
             break
     except Exception as exc:
         logger.warning("Background hospital matching notice: %s", exc)
+
+
+# Lightweight per-IP rate limiting for unauthenticated citizen SOS requests
+_SOS_RATE_BUCKETS: dict[str, list[datetime]] = {}
+_SOS_RATE_LIMIT = 5
+_SOS_RATE_WINDOW = timedelta(seconds=60)
+
+
+class PublicEmergencyRequest(BaseModel):
+    """Citizen SOS emergency request payload."""
+
+    incident_type: str
+    description: str | None = None
+    caller_name: str | None = None
+    caller_phone: str | None = None
+    location_address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+
+
+@router.post(
+    "/public",
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit a rate-limited citizen SOS emergency request",
+)
+async def create_public_emergency(
+    payload: PublicEmergencyRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, object]:
+    """Allow citizens to request emergency help with IP rate limiting."""
+    client_ip = request.client.host if request.client else "unknown"
+    now = datetime.now(timezone.utc)
+    recent = [ts for ts in _SOS_RATE_BUCKETS.get(client_ip, []) if now - ts < _SOS_RATE_WINDOW]
+    if len(recent) >= _SOS_RATE_LIMIT:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many emergency requests from this address. Please dial 108 or 112 directly.",
+        )
+    recent.append(now)
+    _SOS_RATE_BUCKETS[client_ip] = recent
+
+    if payload.latitude is not None and not (-90.0 <= payload.latitude <= 90.0):
+        raise HTTPException(status_code=422, detail="Invalid latitude coordinate.")
+    if payload.longitude is not None and not (-180.0 <= payload.longitude <= 180.0):
+        raise HTTPException(status_code=422, detail="Invalid longitude coordinate.")
+
+    # Reuse or create dedicated system citizen SOS account for FK attribution
+    citizen_email = "citizen-sos@ercs.local"
+    res = await session.execute(select(User).where(User.email == citizen_email))
+    citizen_user = res.scalar_one_or_none()
+    if citizen_user is None:
+        from app.core.security import hash_password
+
+        citizen_user = User(
+            email=citizen_email,
+            password_hash=hash_password(str(uuid.uuid4())),
+            role=UserRole.CITIZEN,
+            is_active=True,
+        )
+        session.add(citizen_user)
+        await session.flush()
+
+    patient_info: dict[str, Any] = {}
+    if payload.caller_name:
+        patient_info["name"] = payload.caller_name.strip()[:120]
+    if payload.caller_phone:
+        patient_info["phone"] = payload.caller_phone.strip()[:40]
+    if payload.location_address:
+        patient_info["location_address"] = payload.location_address.strip()[:300]
+
+    emergency = Emergency(
+        created_by_id=citizen_user.id,
+        incident_type=payload.incident_type.strip().upper()[:100] or "OTHER",
+        incident_description=(payload.description or "").strip()[:1000] or None,
+        patient_info=patient_info,
+        incident_latitude=payload.latitude,
+        incident_longitude=payload.longitude,
+        location_captured_at=now if payload.latitude is not None else None,
+        status=EmergencyStatus.CREATED,
+    )
+    session.add(emergency)
+    await session.flush()
+
+    session.add(
+        EmergencyHistory(
+            emergency_id=emergency.id,
+            actor_id=citizen_user.id,
+            previous_status=None,
+            new_status=EmergencyStatus.CREATED.value,
+            notes="Citizen SOS emergency request submitted",
+        )
+    )
+    await session.commit()
+    await session.refresh(emergency)
+
+    await notify_emergency_created(
+        emergency_id=emergency.id,
+        status=emergency.status.value,
+        incident_type=emergency.incident_type,
+        assigned_ambulance_id=None,
+        incident_latitude=emergency.incident_latitude,
+        incident_longitude=emergency.incident_longitude,
+    )
+    if emergency.incident_latitude is not None and emergency.incident_longitude is not None:
+        background_tasks.add_task(_run_hospital_matching_bg, emergency.id)
+
+    return {
+        "id": str(emergency.id),
+        "incident_type": emergency.incident_type,
+        "status": emergency.status.value,
+        "created_at": emergency.created_at.isoformat(),
+        "updated_at": emergency.updated_at.isoformat(),
+        "message": "Emergency SOS request received by RESQ dispatch.",
+    }
+
+
+@router.get(
+    "/public/{emergency_id}",
+    summary="Check non-sensitive status of a citizen SOS request",
+)
+async def get_public_emergency_status(
+    emergency_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, object]:
+    """Return non-PII lifecycle status for a citizen SOS tracking screen."""
+    emergency = await session.get(Emergency, emergency_id)
+    if emergency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emergency request not found.",
+        )
+    return {
+        "id": str(emergency.id),
+        "incident_type": emergency.incident_type,
+        "status": emergency.status.value,
+        "assigned_ambulance_id": str(emergency.assigned_ambulance_id)
+        if emergency.assigned_ambulance_id
+        else None,
+        "confirmed_hospital_id": str(emergency.confirmed_hospital_id)
+        if emergency.confirmed_hospital_id
+        else None,
+        "created_at": emergency.created_at.isoformat(),
+        "updated_at": emergency.updated_at.isoformat(),
+    }
 
 
 @router.post(

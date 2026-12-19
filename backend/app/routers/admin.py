@@ -16,7 +16,15 @@ from app.models.emergency import Emergency
 from app.models.enums import AmbulanceStatus, EmergencyStatus, HospitalStatus, UserRole
 from app.models.hospital import Hospital
 from app.models.user import User
-from app.schemas.admin import AdminDashboardResponse
+from app.schemas.admin import (
+    AdminAmbulanceCreate,
+    AdminAmbulanceResponse,
+    AdminAmbulanceUpdate,
+    AdminDashboardResponse,
+    AdminEmergencySummary,
+    AdminUserUpdate,
+)
+from app.schemas.auth import UserResponse
 from app.schemas.hospital import (
     HospitalRegistrationDecision,
     HospitalRegistrationResponse,
@@ -192,7 +200,6 @@ async def approve_hospital_registration(
         applicant_email=await _applicant_email_for_hospital(session, hospital),
     )
 
-
 @router.post(
     "/hospital-registrations/{hospital_id}/reject",
     response_model=HospitalRegistrationResponse,
@@ -246,3 +253,166 @@ async def reject_hospital_registration(
         hospital=HospitalResponse.model_validate(hospital),
         applicant_email=await _applicant_email_for_hospital(session, hospital),
     )
+
+
+# ── Admin Ambulance Fleet Management ─────────────────────────────────
+
+
+@router.get(
+    "/ambulances",
+    response_model=list[AdminAmbulanceResponse],
+    summary="List all ambulance units",
+)
+async def list_admin_ambulances(
+    operational_status: AmbulanceStatus | None = Query(default=None, alias="status"),
+    search: str | None = Query(default=None, max_length=100),
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> list[AdminAmbulanceResponse]:
+    """Return all registered ambulances with optional status/search filtering."""
+    stmt = select(Ambulance).order_by(Ambulance.registration_identifier.asc())
+    if operational_status is not None:
+        stmt = stmt.where(Ambulance.operational_status == operational_status)
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(Ambulance.registration_identifier.ilike(pattern))
+    rows = list((await session.execute(stmt)).scalars().all())
+    return [AdminAmbulanceResponse.model_validate(a) for a in rows]
+
+
+@router.post(
+    "/ambulances",
+    response_model=AdminAmbulanceResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new ambulance unit",
+)
+async def create_admin_ambulance(
+    payload: AdminAmbulanceCreate,
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> AdminAmbulanceResponse:
+    """Register a new ambulance unit."""
+    ident = payload.registration_identifier.strip().upper()
+    existing = await session.execute(
+        select(Ambulance).where(Ambulance.registration_identifier == ident)
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An ambulance with this registration identifier already exists.",
+        )
+    ambulance = Ambulance(
+        registration_identifier=ident,
+        contact_number=payload.contact_number,
+        operational_status=payload.operational_status,
+    )
+    session.add(ambulance)
+    await session.commit()
+    await session.refresh(ambulance)
+    return AdminAmbulanceResponse.model_validate(ambulance)
+
+
+@router.patch(
+    "/ambulances/{ambulance_id}",
+    response_model=AdminAmbulanceResponse,
+    summary="Update an ambulance unit",
+)
+async def update_admin_ambulance(
+    ambulance_id: uuid.UUID,
+    payload: AdminAmbulanceUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> AdminAmbulanceResponse:
+    """Update ambulance details or operational status."""
+    ambulance = await session.get(Ambulance, ambulance_id)
+    if ambulance is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ambulance not found.",
+        )
+    if payload.registration_identifier is not None:
+        ambulance.registration_identifier = payload.registration_identifier.strip().upper()
+    if payload.contact_number is not None:
+        ambulance.contact_number = payload.contact_number
+    if payload.operational_status is not None:
+        ambulance.operational_status = payload.operational_status
+    await session.commit()
+    await session.refresh(ambulance)
+    return AdminAmbulanceResponse.model_validate(ambulance)
+
+
+# ── Admin User Management ────────────────────────────────────────────
+
+
+@router.get(
+    "/users",
+    response_model=list[UserResponse],
+    summary="List system users",
+)
+async def list_admin_users(
+    role: UserRole | None = Query(default=None),
+    is_active: bool | None = Query(default=None),
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> list[UserResponse]:
+    """Return user accounts without exposing password hashes."""
+    stmt = select(User).order_by(User.created_at.desc())
+    if role is not None:
+        stmt = stmt.where(User.role == role)
+    if is_active is not None:
+        stmt = stmt.where(User.is_active == is_active)
+    users = list((await session.execute(stmt)).scalars().all())
+    return [UserResponse.model_validate(u) for u in users]
+
+
+@router.patch(
+    "/users/{user_id}",
+    response_model=UserResponse,
+    summary="Update a user account",
+)
+async def update_admin_user(
+    user_id: uuid.UUID,
+    payload: AdminUserUpdate,
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> UserResponse:
+    """Activate/deactivate a user or update role/facility assignments."""
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    if payload.is_active is not None:
+        user.is_active = payload.is_active
+    if payload.role is not None:
+        user.role = payload.role
+    if payload.hospital_id is not None:
+        user.hospital_id = payload.hospital_id
+    if payload.ambulance_id is not None:
+        user.ambulance_id = payload.ambulance_id
+    await session.commit()
+    await session.refresh(user)
+    return UserResponse.model_validate(user)
+
+
+# ── Admin Emergency Monitoring ───────────────────────────────────────
+
+
+@router.get(
+    "/emergencies",
+    response_model=list[AdminEmergencySummary],
+    summary="List emergencies for command center monitoring",
+)
+async def list_admin_emergencies(
+    emergency_status: EmergencyStatus | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> list[AdminEmergencySummary]:
+    """Return operational emergency summaries without sensitive patient PII."""
+    stmt = select(Emergency).order_by(Emergency.created_at.desc()).limit(limit)
+    if emergency_status is not None:
+        stmt = stmt.where(Emergency.status == emergency_status)
+    rows = list((await session.execute(stmt)).scalars().all())
+    return [AdminEmergencySummary.model_validate(e) for e in rows]

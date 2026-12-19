@@ -59,6 +59,27 @@ const FIRST_AID_GUIDES = [
   },
 ];
 
+interface TrackedEmergency {
+  id: string;
+  incident_type: string;
+  status: string;
+  assigned_ambulance_id?: string | null;
+  confirmed_hospital_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const TIMELINE_STEPS = [
+  { key: "CREATED", label: "Request received by dispatch" },
+  { key: "ASSESSMENT_IN_PROGRESS", label: "Clinical assessment in progress" },
+  { key: "SEARCHING_HOSPITAL", label: "Finding nearest equipped hospital" },
+  { key: "ACCEPTANCE_PENDING", label: "Awaiting hospital confirmation" },
+  { key: "HOSPITAL_CONFIRMED", label: "Hospital confirmed" },
+  { key: "TRANSPORTING", label: "Ambulance transporting to hospital" },
+  { key: "ARRIVED", label: "Arrived at hospital" },
+  { key: "HANDOVER_COMPLETED", label: "Patient handover completed" },
+] as const;
+
 const API_BASE = import.meta.env.VITE_API_URL || "";
 
 export default function App() {
@@ -73,7 +94,27 @@ export default function App() {
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "success" | "info" | "error"; text: string } | null>(null);
+  const [tracked, setTracked] = useState<TrackedEmergency | null>(null);
   const [openGuide, setOpenGuide] = useState<number | null>(0);
+
+  useEffect(() => {
+    if (!tracked) return;
+    if (tracked.status === "HANDOVER_COMPLETED" || tracked.status === "CANCELLED") {
+      return;
+    }
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/emergencies/public/${tracked.id}`);
+        if (res.ok) {
+          const updated: TrackedEmergency = await res.json();
+          setTracked(updated);
+        }
+      } catch {
+        // Ignore transient offline errors during polling
+      }
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [tracked?.id, tracked?.status]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -143,11 +184,18 @@ export default function App() {
       });
 
       if (res.ok) {
+        const created: TrackedEmergency = await res.json();
+        setTracked(created);
         setFeedback({
           kind: "success",
-          text: "SOS alert submitted to RESQ dispatch. Stay on the line and keep your phone accessible.",
+          text: `SOS alert submitted (Case ${created.id.slice(0, 8).toUpperCase()}). Live status updates will appear below.`,
         });
         setNotes("");
+      } else if (res.status === 429) {
+        setFeedback({
+          kind: "error",
+          text: "Too many SOS requests sent recently. Please dial 108 or 112 immediately.",
+        });
       } else if (res.status === 404 || res.status === 401 || res.status === 403 || res.status === 405) {
         setFeedback({
           kind: "info",
@@ -364,6 +412,66 @@ export default function App() {
             </button>
           </form>
         </section>
+
+        {/* Live Emergency Status Timeline */}
+        {tracked && (
+          <section className="rounded-2xl border border-blue-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Live Case {tracked.id.slice(0, 8).toUpperCase()}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {tracked.incident_type} · Status:{" "}
+                  <span className="font-semibold text-blue-700">{tracked.status}</span>
+                </p>
+              </div>
+              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700">
+                Auto-refreshing
+              </span>
+            </div>
+
+            {(tracked.assigned_ambulance_id || tracked.confirmed_hospital_id) && (
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {tracked.assigned_ambulance_id && (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                    <span className="text-slate-500">Ambulance:</span>{" "}
+                    <span className="font-mono font-semibold text-slate-800">
+                      {tracked.assigned_ambulance_id.slice(0, 8).toUpperCase()}
+                    </span>
+                  </div>
+                )}
+                {tracked.confirmed_hospital_id && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs">
+                    <span className="text-emerald-700">Hospital Confirmed:</span>{" "}
+                    <span className="font-mono font-semibold text-emerald-900">
+                      {tracked.confirmed_hospital_id.slice(0, 8).toUpperCase()}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <ol className="mt-4 space-y-2 border-l-2 border-slate-200 pl-4">
+              {TIMELINE_STEPS.map((step, idx) => {
+                const currentIdx = TIMELINE_STEPS.findIndex((s) => s.key === tracked.status);
+                const done = currentIdx >= 0 && idx <= currentIdx;
+                return (
+                  <li key={step.key} className="relative text-sm">
+                    <span
+                      className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-white ${
+                        done ? "bg-blue-600" : "bg-slate-300"
+                      }`}
+                    />
+                    <span className={done ? "font-semibold text-slate-900" : "text-slate-400"}>
+                      {step.label}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        )}
 
         {/* Offline First-Aid Guide */}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
