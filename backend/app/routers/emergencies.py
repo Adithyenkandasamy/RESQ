@@ -306,9 +306,10 @@ async def accept_dispatch(
             assigned_ambulance_id=ambulance.id,
             updated_at=datetime.now(timezone.utc),
         )
+        .returning(Emergency.id)
     )
     result = await session.execute(stmt)
-    if result.rowcount == 0:
+    if result.scalar_one_or_none() is None:
         existing = await session.get(Emergency, emergency_id)
         if existing is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
