@@ -112,7 +112,12 @@ RESQ_Hackathon/
 │   ├── tests/                             # Jest + ts-jest test suite
 │   └── package.json
 │
-├── docs/screenshots/                      # Application screenshots
+├── docs/
+│   ├── commands.md                        # Local, Docker, testing & build commands
+│   └── screenshots/                       # Application screenshots
+├── docker-compose.yml                     # Runs all 5 services (backend + 4 web/PWA apps)
+├── .dockerignore
+├── .gitignore
 └── stitch_resq_emergency_response_system/ # Stitch UI design prototypes & clinical_precision/DESIGN.md
 ```
 
@@ -122,109 +127,52 @@ RESQ_Hackathon/
 
 | Component | Stack |
 | :--- | :--- |
-| **Backend** | Python `>=3.10` (`uv`), FastAPI `0.115.x`, Uvicorn, Pydantic Settings, SQLAlchemy `2.0.x` (asyncio) + `asyncpg` + Alembic, PyJWT + `argon2-cffi`, `python-socketio`, Groq SDK, ElevenLabs SDK |
-| **Frontend** | React `19`, TypeScript `~6.0`, Vite `^8.3`, Tailwind CSS v4, React Router DOM `^7.18`, TanStack React Query `^5`, Axios, `socket.io-client`, React Hook Form + Zod |
-| **Mobile** | Expo SDK `57`, React Native `0.86`, React `19.2`, TypeScript `~6.0` (strict), Expo Router `~57`, `socket.io-client`, `expo-location`, `expo-secure-store`, `expo-audio`, `expo-image-picker`, `react-native-webview` |
-| **Testing & Tooling** | Backend: `pytest`, `pytest-asyncio`, `httpx`, `aiosqlite`, `ruff`, `mypy` · Frontend: `vitest`, Testing Library, `msw` · Mobile: `jest`, `ts-jest`, `eslint` (`eslint-config-expo`) |
+| **Backend** | Python `>=3.10` (`uv`), FastAPI `0.115.x`, Uvicorn, Pydantic Settings, SQLAlchemy `2.0.x` (asyncio) + `asyncpg` + Alembic, PyJWT + `argon2-cffi`, `python-socketio`, Groq SDK, ElevenLabs SDK, Cloudinary signed uploads |
+| **Web Apps (`hospital/`, `admin/`, `citizen/`)** | React `19`, TypeScript `~6.0`, Vite `^8.3`, Tailwind CSS v4, React Router DOM `^7.18` (Hospital/Admin), TanStack React Query `^5`, Axios, `socket.io-client`, React Hook Form + Zod, Service Worker + Web App Manifest (`citizen/`) |
+| **Ambulance PWA (`ambulance-mobile/`)** | Expo SDK `57`, React Native `0.86`, React `19.2`, TypeScript `~6.0` (strict), Expo Router `~57`, Web PWA (`public/manifest.json`, `public/sw.js`, `+html.tsx`), `socket.io-client`, `expo-location`, `expo-secure-store`, `expo-audio`, `expo-image-picker`, `react-native-webview` |
+| **Containers & Proxy** | Docker multi-stage builds + `nginx:1.27-alpine` (`/api/` & `/socket.io/` proxy) + `docker-compose.yml` |
+| **Testing & Tooling** | Backend: `pytest`, `pytest-asyncio`, `httpx`, `aiosqlite`, `ruff`, `mypy` · Web: `vitest`, Testing Library, `msw` · Mobile: `jest`, `ts-jest`, `eslint` (`eslint-config-expo`) |
 
 ---
 
 ## Prerequisites
 
-- **Python `>=3.10`** and **[`uv`](https://docs.astral.sh/uv/)** (or Docker / Docker Compose) for `backend/`
-- **Node.js `18+`** and **`npm`** for `frontend/` and `ambulance-mobile/`
-- **Expo Go** (physical device) or an **Android Emulator / iOS Simulator** for `ambulance-mobile/`
+- **Python `>=3.10`** and **[`uv`](https://docs.astral.sh/uv/)** (or **Docker / Docker Compose**) for `backend/`
+- **Node.js `18+`** and **`npm`** for `hospital/`, `admin/`, `citizen/`, and `ambulance-mobile/`
+- **Expo Go** (optional, physical device) or any modern browser for the **PWA** apps
 
 ---
 
 ## Setup & Running Locally
 
-### 1. Backend (`backend/`)
+For the complete copy-paste command sheet (local, Docker Compose, plain Docker, testing, and builds), see **[`docs/commands.md`](docs/commands.md)**.
 
-1. Navigate to `backend/` and install dependencies:
-   ```bash
-   cd backend
-   uv sync
-   ```
-2. Create a `.env` file from the template:
-   ```bash
-   cp .env.example .env
-   ```
-3. Configure environment variables in `backend/.env` (defined in `app/config.py`):
+### Quick Start with Docker Compose
+```bash
+docker compose up --build
+```
+| Service | URL |
+| :--- | :--- |
+| **Backend API** | `http://localhost:8000` (`/docs` for Swagger) |
+| **Hospital ER Portal** | `http://localhost:3001` |
+| **Central Admin Portal** | `http://localhost:3002` |
+| **Citizen SOS PWA** | `http://localhost:3003` |
+| **Ambulance Crew PWA** | `http://localhost:8081` |
 
-   | Variable | Description | Default / Example |
-   | :--- | :--- | :--- |
-   | `APP_NAME`, `APP_VERSION`, `APP_ENV`, `DEBUG`, `LOG_LEVEL`, `API_V1_PREFIX` | Application metadata, logging, and route prefix | `development`, `INFO`, `/api/v1` |
-   | `DATABASE_URL` | Async PostgreSQL connection string (`postgresql+asyncpg://...`) | `""` (server starts without DB; `/health/ready` reports DB status) |
-   | `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:3000,http://localhost:8081` |
-   | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration | Dev default in `app/config.py`; `HS256`, `60` |
-   | `ELEVENLABS_API_KEY`, `ELEVENLABS_TRANSCRIPTION_MODEL` | Speech-to-text transcription | `""`, `scribe_v1` |
-   | `GROQ_API_KEY`, `GROQ_MODEL` | Clinical NLP / SBAR extraction | `""`, `llama-3.3-70b-versatile` |
-   | `AI_REQUEST_TIMEOUT_SECONDS`, `MAX_AUDIO_UPLOAD_BYTES` | AI timeouts & audio upload cap | `30.0`, `26214400` (25 MB) |
-   | `HOSPITAL_RESPONSE_TIMEOUT_SECONDS`, `HOSPITAL_MATCH_SEARCH_RADIUS_KM`, `HOSPITAL_MATCH_MAX_CANDIDATES` | Matching & admission timeout tuning | `120`, `50.0`, `3` |
-   | `CACHE_DEFAULT_TTL`, `CACHE_MAX_ENTRIES` | In-memory cache settings | `300`, `1000` |
+### Backend Environment Variables (`backend/.env`)
 
-4. Start the API & Socket.IO server:
-   ```bash
-   uv run uvicorn app.main:app --reload
-   ```
-   Or using Docker Compose (starts the backend container with `.env`; does not bundle a local PostgreSQL container):
-   ```bash
-   docker compose up --build
-   ```
-   - **API Base**: `http://localhost:8000` (`/api/v1`)
-   - **Swagger Docs**: `http://localhost:8000/docs`
-   - **Health Checks**: `GET /health/live`, `GET /health/ready`
-   - **Socket.IO**: `ws://localhost:8000/socket.io`
-
-5. *(Optional)* Create or reset an administrator account once `DATABASE_URL` is configured:
-   ```bash
-   uv run python scripts/create_admin.py --email admin@ercs.local
-   ```
-
----
-
-### 2. Web Dashboard (`frontend/`)
-
-1. Navigate to `frontend/` and install dependencies:
-   ```bash
-   cd frontend
-   npm install
-   ```
-2. *(Optional)* Set `VITE_API_URL` if the backend is not running on `http://localhost:8000` (used by `src/api/client.ts`, `src/lib/socket.ts`, and `vite.config.ts` dev proxy for `/api` and `/socket.io`):
-   ```bash
-   export VITE_API_URL=http://localhost:8000
-   ```
-3. Start the Vite development server:
-   ```bash
-   npm run dev
-   ```
-   Other available scripts in `frontend/package.json`:
-   - `npm run build` — Type-checks (`tsc`) and builds production bundle (`vite build`)
-   - `npm run preview` — Previews the production build locally
-   - `npm test` / `npm run test:watch` — Runs Vitest unit & integration tests
-
-> **Note**: In `frontend/src/features/admin/`, `Ambulances.tsx` and `Users.tsx` currently render `BackendEndpointRequired` placeholders, and `Emergencies.tsx` renders a skeleton view.
-
----
-
-### 3. Mobile App (`ambulance-mobile/`)
-
-1. Navigate to `ambulance-mobile/` and install dependencies:
-   ```bash
-   cd ambulance-mobile
-   npm install
-   ```
-2. *(Optional)* Copy `.env.example` to `.env` and configure `EXPO_PUBLIC_API_BASE_URL`:
-   ```bash
-   cp .env.example .env
-   ```
-   If `EXPO_PUBLIC_API_BASE_URL` is omitted, `src/api/client.ts` falls back to the Expo `hostUri` LAN IP on port `8000`, `http://10.0.2.2:8000` on Android emulator, or `http://localhost:8000`.
-3. Start Expo:
-   ```bash
-   npm start
-   ```
-   Platform shortcuts: `npm run android`, `npm run ios`, `npm run web`.
+| Variable | Description | Default / Example |
+| :--- | :--- | :--- |
+| `APP_NAME`, `APP_VERSION`, `APP_ENV`, `DEBUG`, `LOG_LEVEL`, `API_V1_PREFIX` | Application metadata, logging, and route prefix | `development`, `INFO`, `/api/v1` |
+| `DATABASE_URL` | Async PostgreSQL connection string (`postgresql+asyncpg://...`) | `""` (server starts without DB; `/health/ready` reports DB status) |
+| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:5173,http://localhost:8081` |
+| `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration | Dev default in `app/config.py`; `HS256`, `60` |
+| `ELEVENLABS_API_KEY`, `ELEVENLABS_TRANSCRIPTION_MODEL` | Speech-to-text transcription | `""`, `scribe_v1` |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Clinical NLP / SBAR extraction | `""`, `llama-3.3-70b-versatile` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `MAX_IMAGE_UPLOAD_BYTES` | Signed patient image uploads | `""`, `10485760` (10 MB) |
+| `AI_REQUEST_TIMEOUT_SECONDS`, `MAX_AUDIO_UPLOAD_BYTES` | AI timeouts & audio upload cap | `30.0`, `26214400` (25 MB) |
+| `HOSPITAL_RESPONSE_TIMEOUT_SECONDS`, `HOSPITAL_MATCH_SEARCH_RADIUS_KM`, `HOSPITAL_MATCH_MAX_CANDIDATES` | Matching & admission timeout tuning | `120`, `50.0`, `3` |
+| `CACHE_DEFAULT_TTL`, `CACHE_MAX_ENTRIES` | In-memory cache settings | `300`, `1000` |
 
 ---
 
@@ -233,12 +181,12 @@ RESQ_Hackathon/
 ### REST Endpoints (`backend/app/routers/`)
 - **System**: `GET /`, `GET /robots.txt`, `GET /health/live`, `GET /health/ready`
 - **API v1 (`/api/v1`)**:
-  - `/api/v1/auth` — Authentication & JWT tokens
-  - `/api/v1/hospitals` — Hospital profiles, availability, and bed capacity
-  - `/api/v1/ambulances` — Ambulance units and telemetry
-  - `/api/v1/emergencies` — Incident reporting, status updates, and clinical handover
+  - `/api/v1/auth` — Login, `/me`, `/register-crew`, `/register-citizen`
+  - `/api/v1/hospitals` — Directory, registration, availability, and `/nearby` (`2.5 km`, `5 km`, `10 km` distance bands with ETA)
+  - `/api/v1/ambulances` — Ambulance units, availability, and GPS telemetry
+  - `/api/v1/emergencies` — Incident reporting, `/public` (rate-limited citizen SOS), `/public/{id}` (non-PII status tracking), `/{id}/media/upload-signature` (Cloudinary signed upload), status updates, AI assistance, and clinical handover
   - `/api/v1/hospital-requests` — Admission request dispatch, accept, and decline
-  - `/api/v1/admin` — Administrative oversight endpoints
+  - `/api/v1/admin` — Dashboard metrics, hospital registration approvals, `/ambulances`, `/users`, and `/emergencies`
 
 ### Socket.IO Synchronization
 The backend wraps FastAPI with `socketio.ASGIApp` (`app.main:app`) and enforces JWT-validated, role-scoped rooms (`hospital:{id}`, `ambulance:{id}`, `emergency:{id}`, `admin`).
@@ -258,19 +206,18 @@ The backend wraps FastAPI with `socketio.ASGIApp` (`app.main:app`) and enforces 
 
 ## Verification & Testing
 
-### Backend (`backend/`)
-Verified after fixes:
-- **Lint**: `.venv/bin/ruff check .` — `All checks passed!`
-- **Typecheck**: `.venv/bin/mypy app` — `Success: no issues found in 40 source files`
-- **Tests**: `.venv/bin/pytest` — `110 passed` across 15 test files
-
-### Frontend (`frontend/`)
-Verified:
-- **Tests**: `npm test` (`vitest run`) — 6 test files, `81 passed`
-- **Build**: `npm run build` (`tsc && vite build`) — exited `0` (211 modules transformed)
-
-### Mobile (`ambulance-mobile/`)
-Available checks:
-- **Tests**: `npm test` (`jest`) — 4 suites, `14 passed` (observed pre-edit)
-- **Typecheck**: `npm run typecheck` (`tsc --noEmit`)
-- **Lint**: `npm run lint` (`expo lint`)
+- **Backend (`backend/`)**:
+  - Lint: `.venv/bin/ruff check .` — `All checks passed!`
+  - Typecheck: `.venv/bin/mypy app` — `Success: no issues found in 40 source files`
+  - Tests: `.venv/bin/pytest -q` — **`118 passed`** (includes `test_new_endpoints.py`)
+- **Hospital (`hospital/`)**:
+  - Tests: `npm test` (`vitest run`) — 6 test files, **`81 passed`**
+  - Build: `npm run build` (`tsc && vite build`) — exited `0` (203 modules)
+- **Admin (`admin/`)**:
+  - Tests: `npm test` (`vitest run`) — 5 test files, **`28 passed`** (includes `adminManagement.test.tsx`)
+  - Build: `npm run build` (`tsc && vite build`) — exited `0` (202 modules)
+- **Citizen PWA (`citizen/`)**:
+  - Build: `npm run build` (`tsc && vite build`) — exited `0` (16 modules)
+- **Ambulance Crew PWA (`ambulance-mobile/`)**:
+  - Tests: `npm test` (`jest`) — 4 suites, **`14 passed`**
+  - Typecheck: `npm run typecheck` (`tsc --noEmit`) — exited `0`
