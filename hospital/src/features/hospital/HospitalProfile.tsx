@@ -9,6 +9,7 @@ import {
   updateMyHospital,
   updateHospitalAvailability,
 } from "../../api/hospitals";
+import { MapLocationPicker } from "../../components/MapLocationPicker";
 
 export function HospitalProfile() {
   const queryClient = useQueryClient();
@@ -19,45 +20,64 @@ export function HospitalProfile() {
     queryFn: getMyHospital,
   });
 
-  const [operationalStatus, setOperationalStatus] = useState<string>("OPEN");
-  const [icuAvailable, setIcuAvailable] = useState<number>(0);
-  const [icuTotal, setIcuTotal] = useState<number>(0);
-  const [genAvailable, setGenAvailable] = useState<number>(0);
-  const [genTotal, setGenTotal] = useState<number>(0);
-  const [otAvailable, setOtAvailable] = useState<number>(0);
-  const [otTotal, setOtTotal] = useState<number>(0);
+  const [operationalStatus, setOperationalStatus] = useState<string>("");
+  const [latitude, setLatitude] = useState<number>(20.5937);
+  const [longitude, setLongitude] = useState<number>(78.9629);
 
   useEffect(() => {
     if (hospital) {
+      setLatitude(hospital.latitude);
+      setLongitude(hospital.longitude);
       const avail = (hospital.reported_availability || {}) as Record<string, any>;
-      setOperationalStatus(avail.operational_status || "OPEN");
-      setIcuAvailable(avail.icu_beds_available ?? 12);
-      setIcuTotal(avail.icu_beds_total ?? 15);
-      setGenAvailable(avail.general_beds_available ?? 40);
-      setGenTotal(avail.general_beds_total ?? 50);
-      setOtAvailable(avail.operation_theatres_available ?? 3);
-      setOtTotal(avail.operation_theatres_total ?? 4);
+      setOperationalStatus(
+        avail.operational_status ||
+          (avail.accepting_patients === false
+            ? "DIVERTING"
+            : avail.accepting_patients === true
+              ? "OPEN"
+              : ""),
+      );
     }
   }, [hospital]);
+
+  const locationMutation = useMutation({
+    mutationFn: () => updateMyHospital({ latitude, longitude }),
+    onSuccess: () => {
+      addToast("Hospital location updated.", "success");
+      queryClient.invalidateQueries({ queryKey: ["my-hospital"] });
+    },
+    onError: (err: any) => {
+      addToast(err.message || "Failed to update hospital location.", "error");
+    },
+  });
 
   const updateMutation = useMutation({
     mutationFn: async () => {
       const existing = (hospital?.reported_availability || {}) as Record<string, any>;
+      const removedCapacityFields = new Set([
+        "icu_beds_available",
+        "icu_beds_total",
+        "icu_beds",
+        "general_beds_available",
+        "general_beds_total",
+        "er_beds_available",
+        "er_beds",
+        "operation_theatres_available",
+        "operation_theatres_total",
+      ]);
+      const reportedDetails = Object.fromEntries(
+        Object.entries(existing).filter(([key]) => !removedCapacityFields.has(key)),
+      );
       await updateHospitalAvailability({
         reported_availability: {
-          ...existing,
+          ...reportedDetails,
           operational_status: operationalStatus,
-          icu_beds_available: icuAvailable,
-          icu_beds_total: icuTotal,
-          general_beds_available: genAvailable,
-          general_beds_total: genTotal,
-          operation_theatres_available: otAvailable,
-          operation_theatres_total: otTotal,
+          accepting_patients: operationalStatus !== "DIVERTING",
         },
       });
     },
     onSuccess: () => {
-      addToast("Hospital capacity and operational status updated!", "success");
+      addToast("Hospital intake status updated.", "success");
       queryClient.invalidateQueries({ queryKey: ["my-hospital"] });
     },
     onError: (err: any) => {
@@ -75,7 +95,7 @@ export function HospitalProfile() {
       <div className="space-y-6 max-w-4xl">
         <PageHeader
           title={hospital?.name || "Hospital Profile"}
-          subtitle="Configure hospital capacity, triage intake status, and emergency capabilities."
+          subtitle="Maintain your facility location and current emergency intake status."
         />
 
         {isLoading ? (
@@ -103,13 +123,41 @@ export function HospitalProfile() {
               </div>
             </div>
 
+            <div className="rounded-lg border border-outline-variant bg-white p-5 shadow-sm space-y-4">
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wider text-navy">Hospital Map Location</h2>
+                <p className="mt-1 text-xs text-navy-secondary">Correct the facility pin if GPS or the registered coordinates are inaccurate. This location is used for hospital matching.</p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="text-xs font-semibold text-navy">
+                  Latitude
+                  <input type="number" step="any" min={-90} max={90} value={Number.isNaN(latitude) ? "" : latitude} onChange={(event) => setLatitude(event.target.value === "" ? Number.NaN : Number(event.target.value))} className="mt-1 w-full rounded border border-outline-variant bg-white px-2.5 py-2 font-medium tabular-nums focus:border-primary focus:outline-none" />
+                </label>
+                <label className="text-xs font-semibold text-navy">
+                  Longitude
+                  <input type="number" step="any" min={-180} max={180} value={Number.isNaN(longitude) ? "" : longitude} onChange={(event) => setLongitude(event.target.value === "" ? Number.NaN : Number(event.target.value))} className="mt-1 w-full rounded border border-outline-variant bg-white px-2.5 py-2 font-medium tabular-nums focus:border-primary focus:outline-none" />
+                </label>
+              </div>
+              <MapLocationPicker latitude={latitude} longitude={longitude} onSelect={(coords) => { setLatitude(Number(coords.latitude.toFixed(6))); setLongitude(Number(coords.longitude.toFixed(6))); }} />
+              <div className="flex justify-end">
+                <button type="button" onClick={() => locationMutation.mutate()} disabled={locationMutation.isPending || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180} className="rounded-md bg-primary px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-primary-hover disabled:opacity-50">
+                  {locationMutation.isPending ? "Saving location…" : "Save Hospital Location"}
+                </button>
+              </div>
+            </div>
+
             {/* Operational Intake Status */}
             <div className="rounded-lg border border-outline-variant bg-white p-5 shadow-sm space-y-3">
               <h2 className="text-sm font-bold uppercase tracking-wider text-navy">
                 Operational Intake Status
               </h2>
               <p className="text-xs text-navy-secondary">
-                Choose your facility&apos;s current operational status. Temporarily Unavailable routes new emergencies to other verified hospitals.
+                Report whether your facility can receive emergency patients. This status is self-reported; update it whenever operations change.
+              </p>
+              <p className="text-[11px] text-navy-secondary">
+                {hospital?.availability_updated_at
+                  ? `Last reported ${new Date(hospital.availability_updated_at).toLocaleString()}`
+                  : "No intake status reported yet. Dispatch will treat availability as unknown until you set it."}
               </p>
               <div className="flex flex-wrap gap-3 pt-2">
                 {[
@@ -144,98 +192,14 @@ export function HospitalProfile() {
               </div>
             </div>
 
-            {/* Beds & Operating Theatre Capacity */}
-            <div className="rounded-lg border border-outline-variant bg-white p-5 shadow-sm space-y-4">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-navy">
-                Real-Time Bed & OT Availability
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                {/* ICU Beds */}
-                <div className="rounded border border-outline-variant bg-surface p-3 space-y-2">
-                  <span className="font-bold text-navy block">Intensive Care (ICU)</span>
-                  <div>
-                    <label className="text-[11px] text-navy-secondary block">Available Beds</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={icuAvailable}
-                      onChange={(e) => setIcuAvailable(Number(e.target.value))}
-                      className="w-full mt-1 rounded border border-outline-variant bg-white px-2.5 py-1.5 text-xs text-navy font-semibold focus:outline-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-navy-secondary block">Total Capacity</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={icuTotal}
-                      onChange={(e) => setIcuTotal(Number(e.target.value))}
-                      className="w-full mt-1 rounded border border-outline-variant bg-white px-2.5 py-1.5 text-xs text-navy font-semibold focus:outline-primary"
-                    />
-                  </div>
-                </div>
-
-                {/* General Beds */}
-                <div className="rounded border border-outline-variant bg-surface p-3 space-y-2">
-                  <span className="font-bold text-navy block">General Inpatient Beds</span>
-                  <div>
-                    <label className="text-[11px] text-navy-secondary block">Available Beds</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={genAvailable}
-                      onChange={(e) => setGenAvailable(Number(e.target.value))}
-                      className="w-full mt-1 rounded border border-outline-variant bg-white px-2.5 py-1.5 text-xs text-navy font-semibold focus:outline-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-navy-secondary block">Total Capacity</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={genTotal}
-                      onChange={(e) => setGenTotal(Number(e.target.value))}
-                      className="w-full mt-1 rounded border border-outline-variant bg-white px-2.5 py-1.5 text-xs text-navy font-semibold focus:outline-primary"
-                    />
-                  </div>
-                </div>
-
-                {/* Operating Theatres */}
-                <div className="rounded border border-outline-variant bg-surface p-3 space-y-2">
-                  <span className="font-bold text-navy block">Operation Theatres (OT)</span>
-                  <div>
-                    <label className="text-[11px] text-navy-secondary block">Available Suites</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={otAvailable}
-                      onChange={(e) => setOtAvailable(Number(e.target.value))}
-                      className="w-full mt-1 rounded border border-outline-variant bg-white px-2.5 py-1.5 text-xs text-navy font-semibold focus:outline-primary"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] text-navy-secondary block">Total Suites</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={otTotal}
-                      onChange={(e) => setOtTotal(Number(e.target.value))}
-                      className="w-full mt-1 rounded border border-outline-variant bg-white px-2.5 py-1.5 text-xs text-navy font-semibold focus:outline-primary"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
             {/* Save Button */}
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={updateMutation.isPending}
+                disabled={updateMutation.isPending || !operationalStatus}
                 className="flex items-center gap-2 rounded-md bg-primary px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-primary-hover transition-colors disabled:opacity-50"
               >
-                {updateMutation.isPending ? "Updating..." : "Save Hospital Capacity"}
+                {updateMutation.isPending ? "Updating..." : "Save Intake Status"}
               </button>
             </div>
           </form>

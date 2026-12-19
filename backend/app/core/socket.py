@@ -18,7 +18,7 @@ from app.config import get_settings
 from app.core.security import decode_access_token
 from app.database import get_db_session
 from app.models.emergency import Emergency
-from app.models.enums import UserRole
+from app.models.enums import HospitalRequestStatus, UserRole
 from app.models.hospital_request import HospitalRequest
 from app.models.user import User
 
@@ -155,14 +155,18 @@ async def verify_emergency_access_for_socket(
                 stmt_req = select(HospitalRequest.id).where(
                     HospitalRequest.emergency_id == emergency_id,
                     HospitalRequest.hospital_id == hosp_uuid,
+                    HospitalRequest.status.in_(
+                        [HospitalRequestStatus.PENDING, HospitalRequestStatus.ACCEPTED]
+                    ),
                 )
                 req_res = await session.execute(stmt_req)
                 return req_res.scalar_one_or_none() is not None
 
             return False
     except RuntimeError:
-        # In test environments with uninitialized default engine, default to True for mock tests
-        return True
+        # Authorization must fail closed whenever the database cannot verify access.
+        logger.exception("Socket emergency access check failed because the database is unavailable")
+        return False
 
     return False
 
@@ -356,9 +360,6 @@ async def notify_emergency_created(
     await sio.emit("emergency.created", envelope, room="admin")
     if assigned_ambulance_id:
         await sio.emit("emergency.created", envelope, room=f"ambulance:{assigned_ambulance_id}")
-    else:
-        # Unassigned citizen SOS alert: notify all connected ambulance crews
-        await sio.emit("emergency.created", envelope, room="ambulances")
 
 
 async def notify_emergency_location_updated(
@@ -453,7 +454,7 @@ async def notify_dispatch_offer(
 ) -> None:
     """Alert a nearby verified ambulance about a new citizen emergency."""
     envelope = create_event_envelope(
-        event_type="ambulance.assignment.offered",
+        event_type="ambulance.dispatch.offer",
         resource_id=str(emergency_id),
         data={
             "emergency_id": str(emergency_id),
@@ -464,7 +465,7 @@ async def notify_dispatch_offer(
             "incident_longitude": incident_longitude,
         },
     )
-    await sio.emit("ambulance.assignment.offered", envelope, room=f"ambulance:{ambulance_id}")
+    await sio.emit("ambulance.dispatch.offer", envelope, room=f"ambulance:{ambulance_id}")
 
 
 async def notify_dispatch_assigned(

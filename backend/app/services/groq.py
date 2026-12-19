@@ -92,7 +92,7 @@ class FirstAidGuidanceResult(BaseModel):
 
 def _get_groq_client() -> AsyncGroq | None:
     settings = get_settings()
-    if not settings.GROQ_API_KEY.strip():
+    if not settings.AI_PROCESSING_ENABLED or not settings.GROQ_API_KEY.strip():
         return None
     return AsyncGroq(
         api_key=settings.GROQ_API_KEY.strip(), timeout=settings.AI_REQUEST_TIMEOUT_SECONDS
@@ -105,7 +105,7 @@ async def extract_observations(raw_text: str) -> EmergencyExtractionResult:
     client = _get_groq_client()
 
     if not client:
-        logger.warning("Groq extraction skipped: GROQ_API_KEY not configured.")
+        logger.warning("Groq extraction skipped: AI processing is disabled or provider key is not configured.")
         return EmergencyExtractionResult(
             incident_type=None,
             reported_injuries=[],

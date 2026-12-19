@@ -9,8 +9,8 @@ export const SecureStorageService = {
   async saveToken(token: string): Promise<void> {
     try {
       if (Platform.OS === 'web') {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.setItem(TOKEN_KEY, token);
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(TOKEN_KEY, token);
         }
       } else {
         await SecureStore.setItemAsync(TOKEN_KEY, token);
@@ -23,8 +23,8 @@ export const SecureStorageService = {
   async getToken(): Promise<string | null> {
     try {
       if (Platform.OS === 'web') {
-        if (typeof localStorage !== 'undefined') {
-          return localStorage.getItem(TOKEN_KEY);
+        if (typeof sessionStorage !== 'undefined') {
+          return sessionStorage.getItem(TOKEN_KEY);
         }
         return null;
       }
@@ -69,9 +69,9 @@ export const SecureStorageService = {
   async clearToken(): Promise<void> {
     try {
       if (Platform.OS === 'web') {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.removeItem(TOKEN_KEY);
-          localStorage.removeItem(USER_KEY);
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.removeItem(TOKEN_KEY);
+          sessionStorage.removeItem(USER_KEY);
         }
       } else {
         await SecureStore.deleteItemAsync(TOKEN_KEY);

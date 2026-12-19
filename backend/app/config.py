@@ -7,7 +7,7 @@ environment variables or a .env file — they are never hardcoded.
 
 from __future__ import annotations
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # ── Database ─────────────────────────────────────────────────
     # Empty string means "no database configured".
     DATABASE_URL: str = ""
+    DATABASE_SSL_CA_CERT: str = ""
 
     # ── CORS ─────────────────────────────────────────────────────
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:5173,http://localhost:8081"
@@ -56,6 +57,7 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
     AI_REQUEST_TIMEOUT_SECONDS: float = 30.0
     MAX_AUDIO_UPLOAD_BYTES: int = 26214400  # 25 MB
+    AI_PROCESSING_ENABLED: bool = False
 
     # ── Media Storage (Cloudinary signed uploads) ────────────────
     CLOUDINARY_CLOUD_NAME: str = ""
@@ -104,8 +106,8 @@ class Settings(BaseSettings):
     @field_validator("JWT_SECRET_KEY")
     @classmethod
     def validate_jwt_secret_key(cls, v: str) -> str:
-        if len(v.strip()) < 16:
-            raise ValueError("JWT_SECRET_KEY must be at least 16 characters long")
+        if len(v.strip()) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters long")
         return v
 
     @field_validator("ACCESS_TOKEN_EXPIRE_MINUTES")
@@ -114,6 +116,32 @@ class Settings(BaseSettings):
         if v < 1:
             raise ValueError("ACCESS_TOKEN_EXPIRE_MINUTES must be >= 1")
         return v
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> Settings:
+        if not self.is_production:
+            return self
+
+        if self.DEBUG:
+            raise ValueError("DEBUG must be false when APP_ENV=production")
+        if (
+            self.JWT_SECRET_KEY == "dev-insecure-jwt-secret-key-at-least-32-chars-long"
+            or len(self.JWT_SECRET_KEY.strip()) < 32
+        ):
+            raise ValueError("Production requires a unique JWT_SECRET_KEY of at least 32 characters")
+        if not self.DATABASE_URL.strip():
+            raise ValueError("DATABASE_URL is required when APP_ENV=production")
+        if self.AI_PROCESSING_ENABLED:
+            raise ValueError(
+                "External AI processing is disabled in production until data-governance approval is implemented"
+            )
+        origins = self.cors_origin_list
+        if not origins or any(
+            origin in {"*", "null"} or not origin.startswith("https://")
+            for origin in origins
+        ):
+            raise ValueError("Production CORS_ORIGINS must contain explicit HTTPS origins only")
+        return self
 
     # ── Derived helpers ──────────────────────────────────────────
 

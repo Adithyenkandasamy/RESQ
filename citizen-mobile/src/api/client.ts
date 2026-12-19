@@ -7,7 +7,14 @@ const TOKEN_KEY = 'resq_citizen_token';
 function resolveBaseUrl(): string {
   const configured = process.env.EXPO_PUBLIC_API_BASE_URL;
   if (configured && configured.trim().length > 0) {
-    return configured.trim().replace(/\/+$/, '');
+    const normalized = configured.trim().replace(/\/+$/, '');
+    if (process.env.NODE_ENV === 'production' && !normalized.startsWith('https://')) {
+      throw new Error('Production builds require EXPO_PUBLIC_API_BASE_URL to use HTTPS.');
+    }
+    return normalized;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Production builds require EXPO_PUBLIC_API_BASE_URL to be configured with HTTPS.');
   }
   // Auto-detect laptop LAN IP from Expo Go hostUri so physical phones hit the backend directly
   const hostUri =

@@ -74,6 +74,16 @@ export function MapLocationPicker({ latitude, longitude, onSelect }: MapLocation
 
   useEffect(() => {
     if (!mapRef.current) return;
+    if (typeof ResizeObserver === "undefined") {
+      const measure = () => {
+        if (!mapRef.current) return;
+        const bounds = mapRef.current.getBoundingClientRect();
+        setSize({ width: bounds.width, height: bounds.height });
+      };
+      measure();
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
     const observer = new ResizeObserver(([entry]) => {
       setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
     });
@@ -218,8 +228,8 @@ export function MapLocationPicker({ latitude, longitude, onSelect }: MapLocation
           </div>
         )}
         <div className="absolute right-2 top-2 z-20 flex flex-col overflow-hidden rounded border border-outline-variant bg-white shadow-sm">
-          <button type="button" onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value + 1))} className="h-9 w-9 text-lg font-semibold text-navy hover:bg-surface" aria-label="Zoom in">+</button>
-          <button type="button" onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value - 1))} className="h-9 w-9 border-t border-outline-variant text-lg font-semibold text-navy hover:bg-surface" aria-label="Zoom out">−</button>
+          <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setZoom((value) => Math.min(MAX_ZOOM, value + 1))} className="h-9 w-9 text-lg font-semibold text-navy hover:bg-surface" aria-label="Zoom in">+</button>
+          <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => setZoom((value) => Math.max(MIN_ZOOM, value - 1))} className="h-9 w-9 border-t border-outline-variant text-lg font-semibold text-navy hover:bg-surface" aria-label="Zoom out">−</button>
         </div>
         <span className="absolute bottom-1 left-1 z-20 rounded bg-white/90 px-1.5 py-0.5 text-[10px] text-navy-secondary">
           © OpenStreetMap contributors

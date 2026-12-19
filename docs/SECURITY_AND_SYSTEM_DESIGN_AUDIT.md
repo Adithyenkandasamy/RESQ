@@ -6,6 +6,23 @@
 
 This is a code and configuration review, not a penetration test, clinical safety case, privacy impact assessment, independent security assessment, load test, or review of the deployed cloud account. Findings below are grounded in the checked-in implementation. A pilot decision still needs accountable government, clinical, privacy, security, and operations owners.
 
+## Follow-up implementation status
+
+Code-level remediations made after this review:
+
+- **F-01:** New public crew registrations can no longer attach to an existing unit. New units start out of service with inactive crew accounts. Vehicle approval does not activate crew; an administrator must verify and activate each person. Previously created accounts still need an operator-led identity and assignment review.
+- **F-02:** Emergency image reads, writes, and upload-signature requests now use the backend's case-access check. The object-storage and media-retention redesign remains outstanding.
+- **F-03/F-04:** Production settings now fail startup for debug mode, default/short JWT secrets, missing DB configuration, non-HTTPS/wildcard CORS origins, or enabled external AI. PostgreSQL TLS now verifies certificates and hostnames, with optional private CA configuration. The actual deployment must still supply correct production values and a trusted CA.
+- **F-05:** The ambulance web token now uses tab-scoped `sessionStorage` instead of persistent `localStorage`; an HttpOnly cookie/BFF session is still the stronger target.
+- **F-06:** Citizen and ambulance release builds now reject non-HTTPS or missing API URLs. Production TLS termination and native release configuration remain deployment work.
+- **F-08:** Socket emergency authorization now denies access on database/session errors.
+- **F-10:** Unlocated emergencies and units without coordinates updated in the last five minutes no longer receive proximity-based ambulance offers. The accept endpoint now checks citizen ownership, unit availability, fresh GPS, and a 10 km radius. GPS updates with timestamps more than five minutes old or 30 seconds in the future are rejected. Such requests still need a real dispatcher-assisted assignment workflow. The offer event name now matches the ambulance client listener.
+- **F-12:** External AI processing is opt-in in development and blocked in production until governance approval is implemented.
+- **F-15:** Removed manually entered bed/OT counts from the hospital profile. Matching now uses the facility's explicit Open/Limited/Diverting intake status and ignores stored bed-count fields; the portal labels status as self-reported and shows its last update time.
+- **F-16:** Hospital and admin Nginx configs now include baseline CSP and browser security headers.
+
+These changes have not had an independent security review. **F-07's durable delivery/retry design, F-09's shared abuse controls, F-11's government identity/MFA integration, F-13's comprehensive tamper-resistant audit, and F-14's high availability/DR remain open.** F-07 is especially important: Socket.IO is still best-effort, so do not rely on it as the only dispatch channel. The no-location flow currently does not have an implemented dispatcher assignment action, so it is still not a complete operational fallback. Authoritative live bed capacity and road-traffic routing also remain out of scope until trusted data integrations exist.
+
 ## Executive assessment
 
 The repository contains the beginnings of a useful response-coordination product: role-based screens, a shared API, a relational case model, hospital request handling, status history, and human review of AI extractions. Those features make a prototype demonstrable. They do not yet make it safe to depend on during a life-threatening incident.
@@ -184,4 +201,3 @@ Every transition is an API command with actor, policy check, expected prior vers
 - Clinicians and dispatchers have a tested manual fallback when app, network, provider, GPS, or AI service is unavailable.
 - Backup restore, regional/service failover, on-call response, incident handling, and audit review have been exercised and signed off.
 - Security, privacy, clinical safety, accessibility, and government data governance owners approve the pilot boundary and residual risks.
-remove the hospital app we have the fill data thing we dont want that bro 

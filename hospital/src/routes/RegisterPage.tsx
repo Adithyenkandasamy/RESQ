@@ -45,7 +45,8 @@ const schema = z
     message: "Passwords do not match.",
   });
 
-type FormData = z.infer<typeof schema>;
+type FormInput = z.input<typeof schema>;
+type FormData = z.output<typeof schema>;
 
 function CheckIcon() {
   return (
@@ -76,11 +77,13 @@ export function RegisterPage() {
     watch,
     formState: { errors },
     setError,
-  } = useForm<FormData>({
+  } = useForm<FormInput, any, FormData>({
     resolver: zodResolver(schema),
   });
   const latitude = watch("latitude");
   const longitude = watch("longitude");
+  const selectedLatitude = latitude === "" || latitude == null ? null : Number(latitude);
+  const selectedLongitude = longitude === "" || longitude == null ? null : Number(longitude);
 
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
@@ -103,20 +106,6 @@ export function RegisterPage() {
       },
       { timeout: 10000, enableHighAccuracy: true }
     );
-  };
-
-  const handlePrefillDemo = () => {
-    const randomSuffix = Math.floor(100 + Math.random() * 900);
-    setValue("name", `City Care Hospital ${randomSuffix}`, { shouldValidate: true });
-    setValue("registration_identifier", `HOSP-CARE-${randomSuffix}`, { shouldValidate: true });
-    setValue("contact_number", "+1-555-0199", { shouldValidate: true });
-    setValue("address", "450 Health Ave, District 4", { shouldValidate: true });
-    setValue("latitude", 20.5937, { shouldValidate: true });
-    setValue("longitude", 78.9629, { shouldValidate: true });
-    setValue("capabilities", "ICU, TRAUMA_LEVEL_1, CARDIAC", { shouldValidate: true });
-    setValue("applicant_email", `staff.care${randomSuffix}@hospital.org`, { shouldValidate: true });
-    setValue("password", "Hospital123!", { shouldValidate: true });
-    setValue("confirm_password", "Hospital123!", { shouldValidate: true });
   };
 
   const onSubmit = async (data: FormData) => {
@@ -219,22 +208,13 @@ export function RegisterPage() {
 
         {/* Card */}
         <div className="rounded-lg border border-outline-variant bg-white px-6 py-7 shadow-sm">
-          <div className="flex items-start justify-between mb-1">
-            <div>
-              <h2 className="text-[16px] font-semibold text-navy">
-                Hospital &amp; staff details
-              </h2>
-              <p className="text-[12px] text-navy-secondary">
-                Your application is queued for administrative review before staff can sign in.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handlePrefillDemo}
-              className="shrink-0 text-[11px] font-semibold text-primary hover:text-primary-hover bg-primary/10 px-2.5 py-1 rounded transition-colors"
-            >
-              Fill Sample Data
-            </button>
+          <div className="mb-1">
+            <h2 className="text-[16px] font-semibold text-navy">
+              Hospital &amp; staff details
+            </h2>
+            <p className="text-[12px] text-navy-secondary">
+              Your application is queued for administrative review before staff can sign in.
+            </p>
           </div>
 
           <form
@@ -316,8 +296,8 @@ export function RegisterPage() {
               </div>
               <div className="mt-3">
                 <MapLocationPicker
-                  latitude={Number.isFinite(latitude) ? latitude : null}
-                  longitude={Number.isFinite(longitude) ? longitude : null}
+                  latitude={selectedLatitude != null && Number.isFinite(selectedLatitude) ? selectedLatitude : null}
+                  longitude={selectedLongitude != null && Number.isFinite(selectedLongitude) ? selectedLongitude : null}
                   onSelect={({ latitude: selectedLatitude, longitude: selectedLongitude }) => {
                     setValue("latitude", Number(selectedLatitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
                     setValue("longitude", Number(selectedLongitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
@@ -339,10 +319,11 @@ export function RegisterPage() {
 
             <FormField
               id="applicant_email"
-              label="Staff account email"
+              label="Hospital administrator email"
               type="email"
-              placeholder="er@yourhospital.org"
+              placeholder="administrator@yourhospital.org"
               required
+              hint="Use the hospital’s own administrator or authorized staff email. This becomes the hospital login after approval; do not enter the central RESQ admin email."
               error={errors.applicant_email}
               registration={register("applicant_email")}
             />

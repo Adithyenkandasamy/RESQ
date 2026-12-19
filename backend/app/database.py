@@ -68,20 +68,34 @@ def _normalize_database_url(url: str) -> str:
     return url
 
 
-def _build_connect_args(url: str) -> dict[str, Any]:
+def _build_connect_args(
+    url: str,
+    *,
+    require_ssl: bool = False,
+    ca_cert: str | None = None,
+) -> dict[str, Any]:
     """Build SSL / connect args appropriate for the database URL."""
     import ssl as _ssl
 
     connect_args: dict[str, Any] = {}
-    if "ssl=require" in url or "sslmode=require" in url or "aivencloud.com" in url:
-        ssl_ctx = _ssl.create_default_context()
-        ssl_ctx.check_hostname = False
-        ssl_ctx.verify_mode = _ssl.CERT_NONE
+    ssl_requested = any(
+        marker in url
+        for marker in ("ssl=", "sslmode=", "aivencloud.com")
+    )
+    if require_ssl or ssl_requested:
+        # create_default_context validates the certificate chain and hostname.
+        # Never turn verification off: TLS without peer verification is not secure.
+        ssl_ctx = _ssl.create_default_context(cafile=ca_cert or None)
         connect_args["ssl"] = ssl_ctx
     return connect_args
 
 
-def init_engine(database_url: str) -> None:
+def init_engine(
+    database_url: str,
+    *,
+    require_ssl: bool = False,
+    ca_cert: str | None = None,
+) -> None:
     """Create the async engine and session factory.
 
     Must be called once during application startup (not at import time).
@@ -92,8 +106,14 @@ def init_engine(database_url: str) -> None:
         logger.warning("Database engine already initialised — skipping.")
         return
 
+    ssl_requested = require_ssl or any(
+        marker in database_url
+        for marker in ("ssl=", "sslmode=", "aivencloud.com")
+    )
     normalized = _normalize_database_url(database_url)
-    connect_args = _build_connect_args(normalized)
+    connect_args = _build_connect_args(
+        normalized, require_ssl=ssl_requested, ca_cert=ca_cert
+    )
 
     # Mask credentials before logging.
     safe_url = normalized.split("@")[-1] if "@" in normalized else "(no host)"

@@ -26,7 +26,14 @@ const getHostUri = (): string | null => {
 // Default resolution based on platform and Expo runtime
 const getDefaultBaseUrl = (): string => {
   if (process.env.EXPO_PUBLIC_API_BASE_URL) {
-    return process.env.EXPO_PUBLIC_API_BASE_URL;
+    const configuredUrl = process.env.EXPO_PUBLIC_API_BASE_URL.replace(/\/+$/, '');
+    if (process.env.NODE_ENV === 'production' && !configuredUrl.startsWith('https://')) {
+      throw new Error('Production builds require EXPO_PUBLIC_API_BASE_URL to use HTTPS.');
+    }
+    return configuredUrl;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Production builds require EXPO_PUBLIC_API_BASE_URL to be configured with HTTPS.');
   }
   // In Expo Go on a physical device, resolve automatically to the host computer's LAN IP
   const hostUri = getHostUri();

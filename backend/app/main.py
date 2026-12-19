@@ -56,7 +56,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if settings.database_is_configured:
         from app.database import init_engine
 
-        init_engine(settings.DATABASE_URL)
+        init_engine(
+            settings.DATABASE_URL,
+            require_ssl=settings.is_production,
+            ca_cert=settings.DATABASE_SSL_CA_CERT or None,
+        )
 
     yield  # ← application runs here
 

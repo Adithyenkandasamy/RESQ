@@ -165,10 +165,12 @@ docker-compose up --build
 | :--- | :--- | :--- |
 | `APP_NAME`, `APP_VERSION`, `APP_ENV`, `DEBUG`, `LOG_LEVEL`, `API_V1_PREFIX` | Application metadata, logging, and route prefix | `development`, `INFO`, `/api/v1` |
 | `DATABASE_URL` | Async PostgreSQL connection string (`postgresql+asyncpg://...`) | `""` (server starts without DB; `/health/ready` reports DB status) |
+| `DATABASE_SSL_CA_CERT` | Optional CA certificate used to verify PostgreSQL TLS | Empty (system trust store); required when the provider uses a private CA |
 | `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:5173,http://localhost:8081` |
-| `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration | Dev default in `app/config.py`; `HS256`, `60` |
+| `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration | Development key only outside production; production requires a unique key of at least 32 characters, `HS256`, `60` |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_TRANSCRIPTION_MODEL` | Speech-to-text transcription | `""`, `scribe_v1` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Clinical NLP / SBAR extraction | `""`, `llama-3.3-70b-versatile` |
+| `AI_PROCESSING_ENABLED` | Explicit opt-in to send audio/transcript text to configured external AI providers | `false`; external AI is blocked in production pending governance approval |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `MAX_IMAGE_UPLOAD_BYTES` | Signed patient image uploads | `""`, `10485760` (10 MB) |
 | `AI_REQUEST_TIMEOUT_SECONDS`, `MAX_AUDIO_UPLOAD_BYTES` | AI timeouts & audio upload cap | `30.0`, `26214400` (25 MB) |
 | `HOSPITAL_RESPONSE_TIMEOUT_SECONDS`, `HOSPITAL_MATCH_SEARCH_RADIUS_KM`, `HOSPITAL_MATCH_MAX_CANDIDATES` | Matching & admission timeout tuning | `120`, `50.0`, `3` |

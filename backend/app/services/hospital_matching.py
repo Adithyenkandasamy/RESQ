@@ -109,35 +109,18 @@ class HospitalMatchingService:
 
         Rules:
         - Explicitly not accepting -> 0.0 ("NOT_ACCEPTING")
-        - Explicitly accepting with bed capacity -> 100.0 ("AVAILABLE")
-        - Explicitly accepting without capacity numbers -> 80.0 ("ACCEPTING")
+        - Explicitly accepting -> 80.0 ("ACCEPTING")
         - Missing or unspecified -> 50.0 ("CONSERVATIVE_UNKNOWN")
         """
         if not reported_availability:
             return 50.0, "CONSERVATIVE_UNKNOWN"
 
         accepting = reported_availability.get("accepting_patients")
-        if accepting is False:
+        operational_status = str(reported_availability.get("operational_status", "")).upper()
+        if accepting is False or operational_status == "DIVERTING":
             return 0.0, "NOT_ACCEPTING"
-
-        # Check explicit bed numbers if reported
-        icu_beds = reported_availability.get(
-            "icu_beds", reported_availability.get("icu_beds_available")
-        )
-        er_beds = reported_availability.get(
-            "er_beds", reported_availability.get("er_beds_available")
-        )
-
-        has_beds = (isinstance(icu_beds, int) and icu_beds > 0) or (
-            isinstance(er_beds, int) and er_beds > 0
-        )
-
-        if accepting is True and has_beds:
-            return 100.0, "AVAILABLE"
-        elif accepting is True:
+        if accepting is True or operational_status in {"OPEN", "AT_CAPACITY"}:
             return 80.0, "ACCEPTING"
-        elif has_beds:
-            return 80.0, "CAPACITY_AVAILABLE"
 
         return 50.0, "CONSERVATIVE_UNKNOWN"
 

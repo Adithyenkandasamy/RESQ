@@ -148,6 +148,10 @@ export function AdminAmbulances() {
           }
         />
 
+        <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          Approving a unit verifies the vehicle only. Verify each named crew member’s identity and activate their account separately under User Management.
+        </div>
+
         {/* Separate Verification Tabs */}
         <div
           role="tablist"

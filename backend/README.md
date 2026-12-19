@@ -112,12 +112,16 @@ production deployment workflows.
 
 ```ini
 # AI & Speech Configuration
+AI_PROCESSING_ENABLED=false # External AI providers are opt-in and disabled in production
 ELEVENLABS_API_KEY=""
 ELEVENLABS_TRANSCRIPTION_MODEL="scribe_v1"
 GROQ_API_KEY=""
 GROQ_MODEL="llama-3.3-70b-versatile"
 AI_REQUEST_TIMEOUT_SECONDS=30.0
 MAX_AUDIO_UPLOAD_BYTES=26214400 # 25 MB
+
+# Database TLS (production always verifies the server certificate and hostname)
+DATABASE_SSL_CA_CERT="" # Optional path when the database provider uses a private CA
 
 # Hospital Dispatch Configuration
 HOSPITAL_RESPONSE_TIMEOUT_SECONDS=180

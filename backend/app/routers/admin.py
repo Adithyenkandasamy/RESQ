@@ -366,6 +366,10 @@ async def approve_admin_ambulance(
             detail="Ambulance not found.",
         )
     ambulance.verification_status = VerificationStatus.APPROVED
+    if ambulance.operational_status == AmbulanceStatus.OUT_OF_SERVICE:
+        ambulance.operational_status = AmbulanceStatus.AVAILABLE
+    # Unit verification does not itself prove each crew member's identity.
+    # Admins must verify and activate crew accounts individually.
     await session.commit()
     await session.refresh(ambulance)
     return AdminAmbulanceResponse.model_validate(ambulance)
@@ -389,6 +393,12 @@ async def reject_admin_ambulance(
             detail="Ambulance not found.",
         )
     ambulance.verification_status = VerificationStatus.REJECTED
+    ambulance.operational_status = AmbulanceStatus.OUT_OF_SERVICE
+    crew_result = await session.execute(
+        select(User).where(User.ambulance_id == ambulance.id)
+    )
+    for crew_member in crew_result.scalars().all():
+        crew_member.is_active = False
     await session.commit()
     await session.refresh(ambulance)
     return AdminAmbulanceResponse.model_validate(ambulance)

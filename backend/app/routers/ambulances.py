@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -127,9 +127,24 @@ async def update_ambulance_location(
     now = datetime.now(timezone.utc)
     incoming_ts = payload.timestamp or now
 
+    if incoming_ts.tzinfo is None:
+        incoming_ts = incoming_ts.replace(tzinfo=timezone.utc)
+    if (
+        incoming_ts > now + timedelta(seconds=30)
+        or incoming_ts < now - timedelta(minutes=5)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Location timestamp must be within five minutes of the server clock.",
+        )
+
     # Prevent older / out-of-order GPS readings from overwriting fresh coordinates
-    if ambulance.location_updated_at is not None and incoming_ts < ambulance.location_updated_at:
-        return AmbulanceResponse.model_validate(ambulance)
+    if ambulance.location_updated_at is not None:
+        previous_ts = ambulance.location_updated_at
+        if previous_ts.tzinfo is None:
+            previous_ts = previous_ts.replace(tzinfo=timezone.utc)
+        if incoming_ts < previous_ts:
+            return AmbulanceResponse.model_validate(ambulance)
 
     ambulance.latitude = payload.latitude
     ambulance.longitude = payload.longitude

@@ -54,22 +54,30 @@ async def register_ambulance_crew(
     amb_res = await session.execute(amb_stmt)
     ambulance = amb_res.scalar_one_or_none()
 
-    if ambulance is None:
-        ambulance = Ambulance(
-            registration_identifier=clean_ident,
-            contact_number=payload.contact_number,
-            operational_status=AmbulanceStatus.AVAILABLE,
-            verification_status=VerificationStatus.PENDING,
+    if ambulance is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This vehicle is already registered. Ask your ambulance administrator "
+                "to create or invite your crew account."
+            ),
         )
-        session.add(ambulance)
-        await session.flush()
+
+    ambulance = Ambulance(
+        registration_identifier=clean_ident,
+        contact_number=payload.contact_number,
+        operational_status=AmbulanceStatus.OUT_OF_SERVICE,
+        verification_status=VerificationStatus.PENDING,
+    )
+    session.add(ambulance)
+    await session.flush()
 
     new_user = User(
         email=normalized_email,
         password_hash=hash_password(payload.password),
         role=UserRole.AMBULANCE_CREW,
         ambulance_id=ambulance.id,
-        is_active=True,
+        is_active=False,
     )
     session.add(new_user)
     await session.commit()

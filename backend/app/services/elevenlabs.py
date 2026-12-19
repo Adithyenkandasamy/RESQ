@@ -59,6 +59,15 @@ async def transcribe_audio_file(
     settings = get_settings()
     api_key = settings.ELEVENLABS_API_KEY.strip()
 
+    if not settings.AI_PROCESSING_ENABLED:
+        logger.info("ElevenLabs transcription skipped by AI processing policy.")
+        return {
+            "transcription_id": str(uuid.uuid4()),
+            "transcript": "[Transcription unavailable: external AI processing is disabled]",
+            "language": None,
+            "processing_status": "DISABLED_BY_POLICY",
+        }
+
     if not api_key:
         logger.warning("ElevenLabs transcription skipped: ELEVENLABS_API_KEY is not configured.")
         return {

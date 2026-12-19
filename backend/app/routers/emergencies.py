@@ -85,12 +85,35 @@ from app.services.hospital_matching import HospitalMatchingService, haversine_di
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/emergencies", tags=["Emergencies"])
+MAX_DISPATCH_LOCATION_AGE = timedelta(minutes=5)
+
+
+def _has_fresh_ambulance_location(ambulance: Ambulance) -> bool:
+    if (
+        ambulance.latitude is None
+        or ambulance.longitude is None
+        or ambulance.location_updated_at is None
+    ):
+        return False
+    captured_at = ambulance.location_updated_at
+    if captured_at.tzinfo is None:
+        captured_at = captured_at.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - captured_at
+    return timedelta(0) <= age <= MAX_DISPATCH_LOCATION_AGE
 
 
 async def _check_emergency_access(emergency: Emergency, user: User, session: AsyncSession) -> None:
     """Verify that the user has permission to view this emergency incident."""
     if user.role == UserRole.ADMIN:
         return
+
+    if user.role == UserRole.CITIZEN:
+        if emergency.created_by_id == user.id:
+            return
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: You did not create this emergency case.",
+        )
 
     if user.role == UserRole.AMBULANCE_CREW:
         if emergency.created_by_id == user.id or (
@@ -111,6 +134,9 @@ async def _check_emergency_access(emergency: Emergency, user: User, session: Asy
             stmt_req = select(HospitalRequest.id).where(
                 HospitalRequest.emergency_id == emergency.id,
                 HospitalRequest.hospital_id == user.hospital_id,
+                HospitalRequest.status.in_(
+                    [HospitalRequestStatus.PENDING, HospitalRequestStatus.ACCEPTED]
+                ),
             )
             req_res = await session.execute(stmt_req)
             if req_res.scalar_one_or_none() is not None:
@@ -297,11 +323,51 @@ async def accept_dispatch(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your ambulance unit must be verified by an administrator before accepting dispatches.",
         )
+    if ambulance.operational_status != AmbulanceStatus.AVAILABLE:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Your ambulance must be marked available before accepting a dispatch.",
+        )
+
+    emergency = await session.get(Emergency, emergency_id)
+    if emergency is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
+    creator = await session.get(User, emergency.created_by_id)
+    if creator is None or creator.role != UserRole.CITIZEN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This dispatch offer is not available to ambulance crews.",
+        )
+    if (
+        emergency.incident_latitude is None
+        or emergency.incident_longitude is None
+        or ambulance.latitude is None
+        or ambulance.longitude is None
+        or not _has_fresh_ambulance_location(ambulance)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A reliable location is unavailable. Contact dispatch for coordination.",
+        )
+    if haversine_distance(
+        emergency.incident_latitude,
+        emergency.incident_longitude,
+        ambulance.latitude,
+        ambulance.longitude,
+    ) > 10.0:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This dispatch is outside your current response area.",
+        )
 
     # Atomic conditional update prevents two ambulances from double-claiming one patient
     stmt = (
         update(Emergency)
-        .where(Emergency.id == emergency_id, Emergency.assigned_ambulance_id.is_(None))
+        .where(
+            Emergency.id == emergency_id,
+            Emergency.assigned_ambulance_id.is_(None),
+            Emergency.status == EmergencyStatus.CREATED,
+        )
         .values(
             assigned_ambulance_id=ambulance.id,
             updated_at=datetime.now(timezone.utc),
@@ -463,16 +529,7 @@ async def upload_emergency_image(
     if emergency is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
 
-    allowed = (
-        current_user.role == UserRole.ADMIN
-        or emergency.created_by_id == current_user.id
-        or current_user.role == UserRole.AMBULANCE_CREW
-    )
-    if not allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to upload images for this emergency.",
-        )
+    await _check_emergency_access(emergency, current_user, session)
 
     url = payload.image_url.strip()
     if not url.startswith(_ALLOWED_IMAGE_PREFIXES):
@@ -521,15 +578,7 @@ async def list_emergency_images(
     if emergency is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Emergency not found.")
 
-    allowed = (
-        current_user.role in {UserRole.ADMIN, UserRole.AMBULANCE_CREW, UserRole.HOSPITAL_STAFF}
-        or emergency.created_by_id == current_user.id
-    )
-    if not allowed:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You are not authorized to view images for this emergency.",
-        )
+    await _check_emergency_access(emergency, current_user, session)
 
     info = emergency.patient_info or {}
     images = list(info.get("images") or [])
@@ -560,6 +609,7 @@ async def get_media_upload_signature(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Emergency not found.",
         )
+    await _check_emergency_access(emergency, current_user, session)
 
     settings = get_settings()
     if (
@@ -673,8 +723,14 @@ async def create_emergency(
         incident_longitude=emergency.incident_longitude,
     )
 
-    # Track 2: when a citizen requests help, alert nearby verified AVAILABLE ambulances directly
-    if current_user.role == UserRole.CITIZEN:
+    # Only offer GPS-located requests to units whose own location is fresh enough
+    # to calculate a meaningful proximity. Location-less requests remain visible
+    # to dispatch for manual coordination.
+    if (
+        current_user.role == UserRole.CITIZEN
+        and emergency.incident_latitude is not None
+        and emergency.incident_longitude is not None
+    ):
         amb_stmt = select(Ambulance).where(
             Ambulance.verification_status == VerificationStatus.APPROVED,
             Ambulance.operational_status == AmbulanceStatus.AVAILABLE,
@@ -682,20 +738,15 @@ async def create_emergency(
         available_units = list((await session.execute(amb_stmt)).scalars().all())
         ranked: list[tuple[float, Ambulance]] = []
         for unit in available_units:
-            dist = 9999.0
-            if (
-                emergency.incident_latitude is not None
-                and emergency.incident_longitude is not None
-                and unit.latitude is not None
-                and unit.longitude is not None
-            ):
-                dist = haversine_distance(
-                    emergency.incident_latitude,
-                    emergency.incident_longitude,
-                    unit.latitude,
-                    unit.longitude,
-                )
-            if dist <= 10.0 or dist == 9999.0:
+            if not _has_fresh_ambulance_location(unit):
+                continue
+            dist = haversine_distance(
+                emergency.incident_latitude,
+                emergency.incident_longitude,
+                unit.latitude,
+                unit.longitude,
+            )
+            if dist <= 10.0:
                 ranked.append((dist, unit))
         ranked.sort(key=lambda pair: pair[0])
         for dist, unit in ranked[:5]:
