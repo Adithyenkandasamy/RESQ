@@ -1,0 +1,61 @@
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      APP_ENV: development
+      CORS_ORIGINS: "http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:8081"
+    restart: unless-stopped
+
+  hospital:
+    build:
+      context: ./hospital
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ""
+    ports:
+      - "3001:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: ./admin
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ""
+    ports:
+      - "3002:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  citizen:
+    build:
+      context: ./citizen
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ""
+    ports:
+      - "3003:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  ambulance:
+    build:
+      context: ./ambulance-mobile
+      dockerfile: Dockerfile
+      args:
+        EXPO_PUBLIC_API_BASE_URL: ""
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+    restart: unless-stopped

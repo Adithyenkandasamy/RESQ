@@ -91,7 +91,7 @@ describe("LoginPage", () => {
     });
   });
 
-  it("redirects HOSPITAL_STAFF to /hospital after successful login", async () => {
+  it("rejects HOSPITAL_STAFF on the standalone Admin portal", async () => {
     const user = userEvent.setup();
     render(<TestApp />);
 
@@ -100,7 +100,9 @@ describe("LoginPage", () => {
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     await waitFor(() => {
-      expect(screen.getByText("Hospital Dashboard")).toBeInTheDocument();
+      expect(
+        screen.getByText(/this portal is for administrators only/i)
+      ).toBeInTheDocument();
     });
   });
 });

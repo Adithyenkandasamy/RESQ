@@ -78,7 +78,7 @@ describe("LoginPage", () => {
     });
   });
 
-  it("redirects ADMIN to /admin after successful login", async () => {
+  it("redirects ADMIN to /hospital on the Hospital portal", async () => {
     const user = userEvent.setup();
     render(<TestApp />);
 
@@ -87,7 +87,7 @@ describe("LoginPage", () => {
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     await waitFor(() => {
-      expect(screen.getByText("Admin Dashboard")).toBeInTheDocument();
+      expect(screen.getByText("Hospital Dashboard")).toBeInTheDocument();
     });
   });
 
