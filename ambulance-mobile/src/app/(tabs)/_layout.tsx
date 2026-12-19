@@ -1,26 +1,28 @@
 import React from 'react';
+import { useColorScheme } from 'react-native';
 import { Tabs } from 'expo-router';
-import { Colors } from '../../constants/colors';
 import { Home, AlertCircle, Clock, User } from 'lucide-react-native';
 
 export default function TabLayout() {
+  const isDark = useColorScheme() === 'dark';
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.primaryBlue,
-        tabBarInactiveTintColor: Colors.secondaryText,
+        tabBarActiveTintColor: isDark ? '#22C55E' : '#16A34A',
+        tabBarInactiveTintColor: isDark ? '#64748B' : '#64748B',
         tabBarStyle: {
-          backgroundColor: '#FFFFFF',
-          borderTopColor: Colors.borders,
+          backgroundColor: isDark ? '#0F172A' : '#FFFFFF',
+          borderTopColor: isDark ? '#1E293B' : '#E2E8F0',
           borderTopWidth: 1,
-          height: 60,
+          height: 62,
           paddingBottom: 8,
           paddingTop: 6,
         },
         tabBarLabelStyle: {
           fontSize: 12,
-          fontWeight: '600',
+          fontWeight: '700',
         },
       }}
     >
@@ -48,7 +50,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Unit Profile',
+          title: 'Profile',
           tabBarIcon: ({ color, size }) => <User color={color} size={size} />,
         }}
       />

@@ -25,6 +25,7 @@ import {
   LogOut,
   RefreshCw,
   MapPin,
+  BadgeCheck,
 } from 'lucide-react-native';
 import { AmbulanceStatus } from '../../types/ambulance';
 
@@ -147,6 +148,15 @@ export default function ProfileScreen() {
           </View>
 
           <View style={styles.divider} />
+
+          <View style={styles.infoRow}>
+            <BadgeCheck size={18} color={ambulance?.verification_status === 'APPROVED' ? Colors.medicalGreen : Colors.secondaryText} />
+            <Text style={styles.infoLabel}>Admin verification:</Text>
+            <StatusBadge
+              label={ambulance?.verification_status || 'UNKNOWN'}
+              type={ambulance?.verification_status === 'APPROVED' ? 'success' : 'warning'}
+            />
+          </View>
 
           <Text style={styles.sectionLabel}>OPERATIONAL READINESS STATUS</Text>
           <View style={styles.statusOptionsList}>

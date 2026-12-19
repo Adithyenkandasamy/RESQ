@@ -17,6 +17,7 @@ import { extractErrorMessage, mapValidationErrors } from "../api/client";
 import type { AxiosError } from "axios";
 import type { HospitalRegisterResponse } from "../api/types";
 import { cn } from "../lib/cn";
+import { MapLocationPicker } from "../components/MapLocationPicker";
 
 const schema = z
   .object({
@@ -25,14 +26,14 @@ const schema = z
       .string()
       .min(2, "Enter a registration identifier (e.g. HOSP-METRO-01)."),
     address: z.string().min(5, "Enter the full street address."),
-    latitude: z.coerce
+    latitude: z.preprocess((value) => value === "" || value == null ? Number.NaN : value, z.coerce
       .number({ invalid_type_error: "Enter a valid latitude." })
       .min(-90)
-      .max(90, "Latitude must be between -90 and 90."),
-    longitude: z.coerce
+      .max(90, "Latitude must be between -90 and 90.")),
+    longitude: z.preprocess((value) => value === "" || value == null ? Number.NaN : value, z.coerce
       .number({ invalid_type_error: "Enter a valid longitude." })
       .min(-180)
-      .max(180, "Longitude must be between -180 and 180."),
+      .max(180, "Longitude must be between -180 and 180.")),
     contact_number: z.string().min(5, "Enter the emergency contact number."),
     capabilities: z.string().optional(),
     applicant_email: z.string().email("Enter a valid email address."),
@@ -66,36 +67,41 @@ export function RegisterPage() {
   const [rootError, setRootError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [detectingGps, setDetectingGps] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
 
   const {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors },
     setError,
   } = useForm<FormData>({
     resolver: zodResolver(schema),
   });
+  const latitude = watch("latitude");
+  const longitude = watch("longitude");
 
   const handleDetectLocation = () => {
     if (!navigator.geolocation) {
-      setValue("latitude", 37.7749, { shouldValidate: true });
-      setValue("longitude", -122.4194, { shouldValidate: true });
+      setGpsError("Location detection is not available in this browser. Choose the hospital on the map or enter coordinates.");
       return;
     }
+    setGpsError(null);
     setDetectingGps(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setValue("latitude", parseFloat(pos.coords.latitude.toFixed(4)), { shouldValidate: true });
-        setValue("longitude", parseFloat(pos.coords.longitude.toFixed(4)), { shouldValidate: true });
+        setValue("latitude", parseFloat(pos.coords.latitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+        setValue("longitude", parseFloat(pos.coords.longitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
         setDetectingGps(false);
       },
-      () => {
-        setValue("latitude", 37.7749, { shouldValidate: true });
-        setValue("longitude", -122.4194, { shouldValidate: true });
+      (error) => {
+        setGpsError(error.code === error.PERMISSION_DENIED
+          ? "Location permission was denied. Choose the hospital on the map or enter coordinates."
+          : "Could not detect your location. Choose the hospital on the map or enter coordinates.");
         setDetectingGps(false);
       },
-      { timeout: 6000 }
+      { timeout: 10000, enableHighAccuracy: true }
     );
   };
 
@@ -105,8 +111,8 @@ export function RegisterPage() {
     setValue("registration_identifier", `HOSP-CARE-${randomSuffix}`, { shouldValidate: true });
     setValue("contact_number", "+1-555-0199", { shouldValidate: true });
     setValue("address", "450 Health Ave, District 4", { shouldValidate: true });
-    setValue("latitude", 37.7749, { shouldValidate: true });
-    setValue("longitude", -122.4194, { shouldValidate: true });
+    setValue("latitude", 20.5937, { shouldValidate: true });
+    setValue("longitude", 78.9629, { shouldValidate: true });
     setValue("capabilities", "ICU, TRAUMA_LEVEL_1, CARDIAC", { shouldValidate: true });
     setValue("applicant_email", `staff.care${randomSuffix}@hospital.org`, { shouldValidate: true });
     setValue("password", "Hospital123!", { shouldValidate: true });
@@ -285,6 +291,7 @@ export function RegisterPage() {
                   {detectingGps ? "Detecting GPS…" : "📍 Detect current location"}
                 </button>
               </div>
+              {gpsError && <p role="alert" className="mb-2 text-xs text-[#ba1a1a]">{gpsError}</p>}
               <div className="grid grid-cols-2 gap-4">
                 <FormField
                   id="latitude"
@@ -305,6 +312,16 @@ export function RegisterPage() {
                   required
                   error={errors.longitude}
                   registration={register("longitude")}
+                />
+              </div>
+              <div className="mt-3">
+                <MapLocationPicker
+                  latitude={Number.isFinite(latitude) ? latitude : null}
+                  longitude={Number.isFinite(longitude) ? longitude : null}
+                  onSelect={({ latitude: selectedLatitude, longitude: selectedLongitude }) => {
+                    setValue("latitude", Number(selectedLatitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+                    setValue("longitude", Number(selectedLongitude.toFixed(6)), { shouldValidate: true, shouldDirty: true });
+                  }}
                 />
               </div>
             </div>

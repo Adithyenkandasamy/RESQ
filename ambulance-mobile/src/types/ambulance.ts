@@ -1,10 +1,12 @@
 export type AmbulanceStatus = 'AVAILABLE' | 'BUSY' | 'EN_ROUTE' | 'OUT_OF_SERVICE';
+export type VerificationStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface Ambulance {
   id: string;
   registration_identifier: string;
   contact_number: string | null;
   operational_status: AmbulanceStatus;
+  verification_status: VerificationStatus;
   latitude?: number | null;
   longitude?: number | null;
   location_updated_at?: string | null;

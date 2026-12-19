@@ -14,56 +14,57 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { useEmergency } from '../../context/EmergencyContext';
-import { StatusBadge } from '../../components/StatusBadge';
-import { AppButton } from '../../components/AppButton';
 import { LocationService, LocationCoordinates } from '../../services/location';
-import { Colors } from '../../constants/colors';
-import { Spacing, BorderRadius, Shadows } from '../../constants/spacing';
-import { Typography } from '../../constants/typography';
 import {
   Ambulance as AmbulanceIcon,
-  PlusCircle,
   Radio,
-  CheckCircle2,
-  Clock,
-  ArrowRight,
-  Shield,
-  Building2,
   MapPin,
   RefreshCw,
+  ArrowRight,
+  Clock,
+  Shield,
+  Building2,
+  PlusCircle,
 } from 'lucide-react-native';
 
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
+
+  // Single cohesive adaptive theme — follows device Light/Dark mode strictly
   const theme = isDark
     ? {
-        bg: '#0B1220',
-        header: '#0F172A',
-        card: '#111B2E',
-        border: '#1E293B',
+        bg: '#090D16',
+        surface: '#0F172A',
+        card: '#131C2E',
+        border: '#22304A',
         text: '#F8FAFC',
         muted: '#94A3B8',
         accent: '#22C55E',
+        accentSoft: 'rgba(34, 197, 94, 0.14)',
+        warn: '#F59E0B',
+        warnSoft: 'rgba(245, 158, 11, 0.14)',
+        danger: '#EF4444',
+        subtleBtn: '#1E293B',
       }
     : {
         bg: '#F8FAFC',
-        header: '#FFFFFF',
+        surface: '#FFFFFF',
         card: '#FFFFFF',
         border: '#E2E8F0',
         text: '#0F172A',
         muted: '#64748B',
         accent: '#16A34A',
+        accentSoft: '#DCFCE7',
+        warn: '#D97706',
+        warnSoft: '#FEF3C7',
+        danger: '#DC2626',
+        subtleBtn: '#F1F5F9',
       };
+
   const { user, ambulance, updateAvailability, refreshProfile } = useAuth();
-  const {
-    activeEmergency,
-    confirmedHospital,
-    refreshActiveEmergency,
-    updateStatus,
-    clearActiveEmergency,
-  } = useEmergency();
+  const { activeEmergency, confirmedHospital, refreshActiveEmergency } = useEmergency();
 
   const [refreshing, setRefreshing] = useState(false);
   const [currentGps, setCurrentGps] = useState<LocationCoordinates | null>(null);
@@ -72,7 +73,6 @@ export default function HomeScreen() {
 
   const safeTop = Math.max(insets.top, Platform.OS === 'android' ? 24 : 0);
 
-  // Sync GPS on mount and track while on duty
   const refreshGps = useCallback(async () => {
     setGpsLoading(true);
     try {
@@ -80,10 +80,16 @@ export default function HomeScreen() {
       if (loc) {
         setCurrentGps(loc);
         await LocationService.syncWithBackend(loc);
-        setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+        setLastSyncTime(
+          new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
       }
-    } catch (e) {
-      console.warn('GPS refresh failed:', e);
+    } catch {
+      // Non-fatal
     } finally {
       setGpsLoading(false);
     }
@@ -91,12 +97,16 @@ export default function HomeScreen() {
 
   useEffect(() => {
     void Promise.resolve().then(() => refreshGps());
-    // Start continuous location tracking while in duty
     LocationService.startLiveTracking((coords) => {
       setCurrentGps(coords);
-      setLastSyncTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setLastSyncTime(
+        new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
     });
-
     return () => {
       LocationService.stopLiveTracking();
     };
@@ -108,90 +118,75 @@ export default function HomeScreen() {
     setRefreshing(false);
   };
 
+  // Busy is strictly system-derived when an active emergency exists
   const isBusy = Boolean(activeEmergency) || ambulance?.operational_status === 'BUSY';
   const isAvailable = !isBusy && ambulance?.operational_status === 'AVAILABLE';
 
-  // Driver manually toggles only AVAILABLE <-> OUT_OF_SERVICE.
-  // BUSY is system-derived automatically when a case is accepted.
-  const toggleAvailability = async () => {
+  const setDutyStatus = async (target: 'AVAILABLE' | 'OUT_OF_SERVICE') => {
     if (!ambulance) return;
     if (activeEmergency) {
       Alert.alert(
         'Active Case in Progress',
-        'Status is automatically Busy while you have an active emergency. Complete handover to return to Available.'
+        'Your status is automatically Busy while handling an emergency. Complete handover to return to Available.'
       );
       return;
     }
-    const nextStatus = isAvailable ? 'OUT_OF_SERVICE' : 'AVAILABLE';
-    await updateAvailability(nextStatus);
+    if (ambulance.operational_status === target) return;
+    await updateAvailability(target);
   };
 
   const freshness = LocationService.getFreshness(currentGps?.timestamp);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.bg }]}>
-      {/* Safe Area Top Header (Adaptive Light/Dark) */}
+      {/* Top Header */}
       <View
         style={[
           styles.header,
           {
-            paddingTop: safeTop + 10,
-            backgroundColor: theme.header,
+            paddingTop: safeTop + 12,
+            backgroundColor: theme.surface,
             borderBottomColor: theme.border,
           },
         ]}
       >
         <View style={styles.headerLeft}>
-          <View style={styles.unitBadge}>
-            <AmbulanceIcon size={18} color={theme.accent} />
-            <Text style={[styles.unitText, { color: theme.text }]}>
-              {ambulance ? ambulance.registration_identifier : 'Unit Loading...'}
-            </Text>
+          <View style={styles.brandRow}>
+            <AmbulanceIcon size={20} color={theme.accent} />
+            <Text style={[styles.brandText, { color: theme.text }]}>RESQ-AMBULANCE</Text>
           </View>
-          <Text style={[styles.crewEmail, { color: theme.muted }]} numberOfLines={1}>
-            {user?.email || 'Authenticated Crew'}
+          <Text style={[styles.subText, { color: theme.muted }]} numberOfLines={1}>
+            {ambulance?.registration_identifier || 'Loading Unit...'} · {user?.email || 'Crew'}
           </Text>
         </View>
-
-        <TouchableOpacity
+        <View
           style={[
-            styles.statusToggle,
-            isAvailable
-              ? styles.statusAvail
-              : isBusy
-              ? styles.statusBusy
-              : {
-                  backgroundColor: isDark ? '#1E293B' : '#F1F5F9',
-                  borderColor: theme.border,
-                  borderWidth: 1,
-                },
+            styles.statusPill,
+            {
+              backgroundColor: isBusy
+                ? theme.warnSoft
+                : isAvailable
+                ? theme.accentSoft
+                : theme.subtleBtn,
+              borderColor: isBusy ? theme.warn : isAvailable ? theme.accent : theme.border,
+            },
           ]}
-          onPress={toggleAvailability}
-          activeOpacity={0.8}
         >
           <Radio
-            size={13}
-            color={isAvailable ? theme.accent : isBusy ? '#D97706' : theme.muted}
+            size={12}
+            color={isBusy ? theme.warn : isAvailable ? theme.accent : theme.muted}
           />
           <Text
             style={[
-              styles.statusToggleText,
+              styles.statusPillText,
               {
-                color: isAvailable
-                  ? theme.accent
-                  : isBusy
-                  ? '#D97706'
-                  : theme.text,
+                color: isBusy ? theme.warn : isAvailable ? theme.accent : theme.text,
               },
             ]}
           >
-            {isBusy
-              ? 'BUSY (AUTO)'
-              : isAvailable
-              ? 'AVAILABLE'
-              : 'OUT OF SERVICE'}
+            {isBusy ? 'BUSY (AUTO)' : isAvailable ? 'AVAILABLE' : 'OFF DUTY'}
           </Text>
-        </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -199,226 +194,190 @@ export default function HomeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
       >
-        {/* Live GPS Telemetry Status Banner */}
-        <View
-          style={[
-            styles.gpsCard,
-            { backgroundColor: theme.card, borderColor: theme.border },
-          ]}
-        >
-          <View style={styles.gpsRow}>
-            <View style={styles.gpsIndicator}>
+        {/* Duty Status Control Card (Manual: Available / Out of Service only) */}
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Text style={[styles.sectionLabel, { color: theme.muted }]}>Duty Status</Text>
+          {isBusy ? (
+            <View
+              style={[
+                styles.busyBanner,
+                { backgroundColor: theme.warnSoft, borderColor: theme.warn },
+              ]}
+            >
+              <Text style={[styles.busyTitle, { color: theme.warn }]}>
+                BUSY — Active Case (Automatic)
+              </Text>
+              <Text style={[styles.busySub, { color: theme.text }]}>
+                Status returns to Available automatically after handover is completed.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.toggleRow}>
+              <TouchableOpacity
+                style={[
+                  styles.toggleBtn,
+                  {
+                    backgroundColor: isAvailable ? theme.accent : theme.subtleBtn,
+                    borderColor: isAvailable ? theme.accent : theme.border,
+                  },
+                ]}
+                onPress={() => setDutyStatus('AVAILABLE')}
+              >
+                <Text
+                  style={[
+                    styles.toggleBtnText,
+                    { color: isAvailable ? '#FFFFFF' : theme.text },
+                  ]}
+                >
+                  Available
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.toggleBtn,
+                  {
+                    backgroundColor: !isAvailable ? theme.text : theme.subtleBtn,
+                    borderColor: !isAvailable ? theme.text : theme.border,
+                  },
+                ]}
+                onPress={() => setDutyStatus('OUT_OF_SERVICE')}
+              >
+                <Text
+                  style={[
+                    styles.toggleBtnText,
+                    { color: !isAvailable ? theme.bg : theme.text },
+                  ]}
+                >
+                  Out of Service
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        {/* GPS & Connection Telemetry Card */}
+        <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={styles.rowBetween}>
+            <View style={styles.rowGap}>
               <View
                 style={[
-                  styles.gpsDot,
+                  styles.dot,
                   {
                     backgroundColor:
-                      freshness === 'LIVE'
-                        ? Colors.medicalGreen
-                        : freshness === 'RECENT'
-                        ? Colors.primaryBlue
-                        : Colors.warning,
+                      freshness === 'LIVE' ? theme.accent : theme.warn,
                   },
                 ]}
               />
-              <Text style={styles.gpsLabel}>GPS Telemetry:</Text>
-              <Text style={styles.gpsStatusValue}>{freshness}</Text>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                GPS: {freshness}
+              </Text>
             </View>
-
             <TouchableOpacity
-              style={styles.gpsRefreshBtn}
+              style={[styles.syncBtn, { backgroundColor: theme.subtleBtn, borderColor: theme.border }]}
               onPress={refreshGps}
               disabled={gpsLoading}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <RefreshCw
-                size={14}
-                color={Colors.primaryBlue}
-                style={gpsLoading ? { opacity: 0.5 } : undefined}
-              />
-              <Text style={styles.gpsRefreshText}>{gpsLoading ? 'Acquiring...' : 'Sync GPS'}</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.gpsCoordsRow}>
-            <MapPin size={14} color={Colors.secondaryText} />
-            <Text style={styles.coordsText}>
-              {currentGps
-                ? `${currentGps.latitude.toFixed(5)}, ${currentGps.longitude.toFixed(5)}`
-                : ambulance?.latitude && ambulance?.longitude
-                ? `${ambulance.latitude.toFixed(5)}, ${ambulance.longitude.toFixed(5)} (Server)`
-                : 'Acquiring device satellite coordinates...'}
-            </Text>
-            <Text style={styles.syncTimestampText}>• Last: {lastSyncTime}</Text>
-          </View>
-        </View>
-
-        {/* ACTIVE MISSION CARD (If present) */}
-        {activeEmergency ? (
-          <View style={styles.activeCard}>
-            <View style={styles.cardHeaderRow}>
-              <View style={styles.missionTitleBox}>
-                <View style={styles.pingDot} />
-                <Text style={styles.activeCardTitle}>ACTIVE EMERGENCY</Text>
-              </View>
-            </View>
-            <View style={styles.missionDetailRow}>
-              <Text style={Typography.bodySmall}>Status:</Text>
-              <StatusBadge
-                label={activeEmergency.status.replace(/_/g, ' ')}
-                type={
-                  activeEmergency.status === 'HOSPITAL_CONFIRMED' ||
-                  activeEmergency.status === 'HOSPITAL_ASSIGNED'
-                    ? 'success'
-                    : activeEmergency.status === 'CREATED'
-                    ? 'warning'
-                    : 'info'
-                }
-              />
-            </View>
-
-            <View style={styles.missionDetailRow}>
-              <Text style={Typography.bodySmall}>Incident ID:</Text>
-              <Text style={Typography.mono}>#{activeEmergency.id.slice(0, 8)}</Text>
-            </View>
-
-            <View style={styles.missionDetailRow}>
-              <Text style={Typography.bodySmall}>Priority:</Text>
-              <StatusBadge
-                label={activeEmergency.severity_level || activeEmergency.incident_type || 'CRITICAL'}
-                type={
-                  activeEmergency.severity_level === 'CRITICAL' ? 'error' : 'warning'
-                }
-              />
-            </View>
-
-            {(activeEmergency.location_description || activeEmergency.incident_description) && (
-              <View style={styles.locationSnippet}>
-                <MapPin size={15} color={Colors.primaryBlue} />
-                <Text style={[Typography.bodySmall, { marginLeft: 6, flex: 1, color: Colors.primaryText }]}>
-                  {activeEmergency.location_description || activeEmergency.incident_description}
-                </Text>
-              </View>
-            )}
-
-            {/* Confirmed destination display if assigned */}
-            {confirmedHospital ? (
-              <View style={styles.confirmedBox}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Building2 size={18} color={Colors.medicalGreen} />
-                  <Text style={styles.confirmedHospitalName}>{confirmedHospital.name}</Text>
-                </View>
-                <Text style={[Typography.caption, { marginTop: 3, color: Colors.secondaryText }]}>
-                  {confirmedHospital.address}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.matchingBox}>
-                <Clock size={15} color={Colors.warning} />
-                <Text style={styles.matchingText}>
-                  Dispatch matching in progress with nearby emergency hospitals...
-                </Text>
-              </View>
-            )}
-
-            <AppButton
-              title="Open Incident Operations"
-              onPress={() => router.push('/emergency/active')}
-              style={{ marginTop: Spacing.md }}
-              icon={<ArrowRight size={18} color="#FFFFFF" />}
-            />
-
-            <TouchableOpacity
-              style={{
-                marginTop: Spacing.sm,
-                paddingVertical: 10,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: Colors.borders,
-                backgroundColor: '#FFF1F2',
-              }}
-              onPress={() => {
-                Alert.alert(
-                  'Conclude Active Incident',
-                  'Are you sure you want to conclude and clear this active incident from this unit?',
-                  [
-                    { text: 'Keep Active', style: 'cancel' },
-                    {
-                      text: 'Conclude & Clear',
-                      style: 'destructive',
-                      onPress: async () => {
-                        try {
-                          await updateStatus('CANCELLED' as any, 'Concluded by crew from home');
-                        } catch {
-                          clearActiveEmergency();
-                        }
-                        refreshActiveEmergency();
-                      },
-                    },
-                  ]
-                );
-              }}
-            >
-              <Text style={{ color: Colors.error, fontSize: 13, fontWeight: '700' }}>
-                Conclude / Clear Incident
+              <RefreshCw size={13} color={theme.text} />
+              <Text style={[styles.syncBtnText, { color: theme.text }]}>
+                {gpsLoading ? 'Syncing…' : 'Sync GPS'}
               </Text>
             </TouchableOpacity>
           </View>
-        ) : (
-          /* NO ACTIVE EMERGENCY — READY STATE */
-          <View style={styles.readyCard}>
-            <View style={styles.readyHeader}>
-              <CheckCircle2 size={30} color={Colors.medicalGreen} />
-              <View style={{ marginLeft: Spacing.md, flex: 1 }}>
-                <Text style={Typography.h3}>Unit Stationed & Ready</Text>
-                <Text style={Typography.caption}>
-                  Logged into RESQ fleet. Awaiting field dispatch or call-in.
+          <View style={styles.coordsRow}>
+            <MapPin size={14} color={theme.muted} />
+            <Text style={[styles.coordsText, { color: theme.text }]}>
+              {currentGps
+                ? `${currentGps.latitude.toFixed(5)}, ${currentGps.longitude.toFixed(5)}`
+                : ambulance?.latitude && ambulance?.longitude
+                ? `${ambulance.latitude.toFixed(5)}, ${ambulance.longitude.toFixed(5)} (last saved)`
+                : 'Acquiring GPS location…'}
+            </Text>
+          </View>
+          <Text style={[styles.metaText, { color: theme.muted }]}>
+            Last update: {lastSyncTime}
+          </Text>
+        </View>
+
+        {/* Active Emergency OR Standby Card */}
+        {activeEmergency ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: theme.card,
+                borderColor: theme.accent,
+                borderWidth: 2,
+              },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <Text style={[styles.activeTag, { color: theme.accent }]}>
+                ACTIVE EMERGENCY
+              </Text>
+              <Text style={[styles.metaText, { color: theme.muted }]}>
+                {activeEmergency.status.replace(/_/g, ' ')}
+              </Text>
+            </View>
+            <Text style={[styles.bigTitle, { color: theme.text }]}>
+              {activeEmergency.incident_type}
+            </Text>
+            {confirmedHospital && (
+              <View style={[styles.infoRow, { backgroundColor: theme.accentSoft }]}>
+                <Building2 size={15} color={theme.accent} />
+                <Text style={[styles.infoRowText, { color: theme.accent }]}>
+                  Destination: {confirmedHospital.name}
                 </Text>
               </View>
-            </View>
-
-            <View style={styles.ctaContainer}>
-              <AppButton
-                title="START EMERGENCY"
-                onPress={() => router.push('/emergency/create')}
-                variant="emergency"
-                icon={<PlusCircle size={20} color="#FFFFFF" />}
-                style={styles.ctaButton}
-              />
-            </View>
+            )}
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
+              onPress={() => router.push('/emergency/active')}
+            >
+              <Text style={styles.primaryBtnText}>Resume Active Case</Text>
+              <ArrowRight size={18} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.border }]}>
+            <Text style={[styles.sectionLabel, { color: theme.muted }]}>Dispatch Queue</Text>
+            <Text style={[styles.bigTitle, { color: theme.text }]}>
+              {isAvailable ? 'Ready for Emergency Alerts' : 'You are Out of Service'}
+            </Text>
+            <Text style={[styles.bodyText, { color: theme.muted }]}>
+              {isAvailable
+                ? 'Incoming citizen SOS alerts will pop up automatically on this screen with vibration.'
+                : 'Switch status to Available above to receive nearby emergency dispatches.'}
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { backgroundColor: theme.danger }]}
+              onPress={() => router.push('/emergency/create')}
+            >
+              <PlusCircle size={18} color="#FFFFFF" />
+              <Text style={styles.primaryBtnText}>Report Manual Emergency</Text>
+            </TouchableOpacity>
           </View>
         )}
 
-        {/* Field Operations Section */}
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Field Operations</Text>
-        </View>
-
-        <View style={styles.shortcutsGrid}>
+        {/* Quick Shortcuts */}
+        <Text style={[styles.sectionLabel, { color: theme.muted, marginTop: 4 }]}>
+          Field Operations
+        </Text>
+        <View style={styles.gridRow}>
           <TouchableOpacity
-            style={styles.shortcutCard}
+            style={[styles.shortcutCard, { backgroundColor: theme.card, borderColor: theme.border }]}
             onPress={() => router.push('/(tabs)/history')}
-            activeOpacity={0.8}
           >
-            <View style={[styles.shortcutIconBox, { backgroundColor: Colors.lightBlue }]}>
-              <Clock size={20} color={Colors.primaryBlue} />
-            </View>
-            <Text style={styles.shortcutTitle}>Shift History</Text>
-            <Text style={Typography.caption}>Review completed handovers</Text>
+            <Clock size={20} color={theme.accent} />
+            <Text style={[styles.shortcutTitle, { color: theme.text }]}>Shift History</Text>
+            <Text style={[styles.shortcutSub, { color: theme.muted }]}>Completed cases</Text>
           </TouchableOpacity>
-
           <TouchableOpacity
-            style={styles.shortcutCard}
+            style={[styles.shortcutCard, { backgroundColor: theme.card, borderColor: theme.border }]}
             onPress={() => router.push('/(tabs)/profile')}
-            activeOpacity={0.8}
           >
-            <View style={[styles.shortcutIconBox, { backgroundColor: Colors.lightGreen }]}>
-              <Shield size={20} color={Colors.medicalGreen} />
-            </View>
-            <Text style={styles.shortcutTitle}>Unit Readiness</Text>
-            <Text style={Typography.caption}>Manage vehicle & status</Text>
+            <Shield size={20} color={theme.accent} />
+            <Text style={[styles.shortcutTitle, { color: theme.text }]}>Unit Profile</Text>
+            <Text style={[styles.shortcutSub, { color: theme.muted }]}>Vehicle & account</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -427,255 +386,119 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0B1220',
-  },
+  container: { flex: 1 },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Spacing.base,
-    paddingBottom: Spacing.sm,
-    backgroundColor: '#0F172A',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    gap: 10,
   },
-  headerLeft: {
-    flex: 1,
-    marginRight: Spacing.sm,
-  },
-  unitBadge: {
+  headerLeft: { flex: 1 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  brandText: { fontSize: 16, fontWeight: '800' },
+  subText: { fontSize: 12, marginTop: 2 },
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
-  },
-  unitText: {
-    ...Typography.h3,
-    fontSize: 16,
-    color: '#F8FAFC',
-    marginLeft: 6,
-  },
-  crewEmail: {
-    ...Typography.caption,
-    color: '#94A3B8',
-    marginTop: 1,
-  },
-  statusToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
     gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
   },
-  statusAvail: {
-    backgroundColor: 'rgba(22, 163, 74, 0.16)',
-    borderColor: 'rgba(34, 197, 94, 0.45)',
-  },
-  statusBusy: {
-    backgroundColor: 'rgba(245, 158, 11, 0.16)',
-    borderColor: 'rgba(245, 158, 11, 0.45)',
-  },
-  statusToggleText: {
-    ...Typography.caption,
-    fontWeight: '700',
-    fontSize: 11,
-  },
+  statusPillText: { fontSize: 11, fontWeight: '800' },
   scrollContent: {
-    padding: Spacing.base,
-    paddingBottom: Spacing.xxl,
+    padding: 16,
+    gap: 12,
+    paddingBottom: 32,
   },
-  gpsCard: {
-    backgroundColor: '#111B2E',
-    borderRadius: BorderRadius.md,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
+  card: {
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    marginBottom: Spacing.md,
+    padding: 16,
+    gap: 10,
   },
-  gpsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  gpsIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  gpsDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  gpsLabel: {
-    ...Typography.caption,
-    color: '#94A3B8',
-    fontWeight: '600',
-  },
-  gpsStatusValue: {
-    ...Typography.caption,
-    color: '#22C55E',
-    fontWeight: '700',
-  },
-  gpsRefreshBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  gpsRefreshText: {
-    ...Typography.caption,
-    color: '#60A5FA',
-    fontWeight: '700',
-  },
-  gpsCoordsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 4,
-    gap: 4,
-  },
-  coordsText: {
-    ...Typography.caption,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    color: '#E2E8F0',
+  sectionLabel: {
     fontSize: 11,
-  },
-  syncTimestampText: {
-    ...Typography.caption,
-    color: '#94A3B8',
-    fontSize: 10,
-  },
-  activeCard: {
-    backgroundColor: '#111B2E',
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.base,
-    borderWidth: 1.5,
-    borderColor: '#22C55E',
-    marginBottom: Spacing.lg,
-  },
-  cardHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  missionTitleBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  pingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.error,
-    marginRight: 6,
-  },
-  activeCardTitle: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.error,
-    letterSpacing: 0.5,
-  },
-  missionDetailRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 3,
-  },
-  locationSnippet: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.lightBlue,
-    borderRadius: BorderRadius.sm,
-    padding: Spacing.sm,
-    marginVertical: Spacing.sm,
-  },
-  confirmedBox: {
-    backgroundColor: Colors.lightGreen,
-    borderRadius: BorderRadius.sm,
-    padding: Spacing.sm,
-    marginBottom: Spacing.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(22, 163, 74, 0.2)',
-  },
-  confirmedHospitalName: {
-    ...Typography.bodySmall,
-    fontWeight: '700',
-    color: Colors.medicalGreen,
-    marginLeft: 6,
-  },
-  matchingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFBEB',
-    borderRadius: BorderRadius.sm,
-    padding: Spacing.sm,
-    marginBottom: Spacing.sm,
-    gap: 6,
-  },
-  matchingText: {
-    ...Typography.caption,
-    color: Colors.warning,
-    fontWeight: '600',
-    flex: 1,
-  },
-  readyCard: {
-    backgroundColor: Colors.cardBackground,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.base,
-    borderWidth: 1,
-    borderColor: Colors.borders,
-    marginBottom: Spacing.lg,
-    ...Shadows.subtle,
-  },
-  readyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: Spacing.base,
-  },
-  ctaContainer: {
-    marginTop: Spacing.xs,
-  },
-  ctaButton: {
-    height: 52,
-    borderRadius: BorderRadius.md,
-  },
-  sectionHeader: {
-    marginBottom: Spacing.sm,
-  },
-  sectionTitle: {
-    ...Typography.caption,
-    fontWeight: '700',
-    color: Colors.secondaryText,
-    letterSpacing: 0.5,
+    fontWeight: '800',
     textTransform: 'uppercase',
+    letterSpacing: 0.6,
   },
-  shortcutsGrid: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  shortcutCard: {
+  toggleRow: { flexDirection: 'row', gap: 10 },
+  toggleBtn: {
     flex: 1,
-    backgroundColor: Colors.cardBackground,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.md,
+    height: 52,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: Colors.borders,
-    ...Shadows.subtle,
-  },
-  shortcutIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.xs,
   },
-  shortcutTitle: {
-    ...Typography.bodySmall,
-    fontWeight: '700',
-    color: Colors.darkNavy,
+  toggleBtnText: { fontSize: 14, fontWeight: '800' },
+  busyBanner: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 12,
+    gap: 4,
   },
+  busyTitle: { fontSize: 14, fontWeight: '800' },
+  busySub: { fontSize: 12, lineHeight: 18 },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  rowGap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  cardTitle: { fontSize: 14, fontWeight: '700' },
+  syncBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  syncBtnText: { fontSize: 12, fontWeight: '700' },
+  coordsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  coordsText: {
+    fontSize: 12,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    fontWeight: '600',
+  },
+  metaText: { fontSize: 11, fontWeight: '600' },
+  activeTag: { fontSize: 12, fontWeight: '800', letterSpacing: 0.5 },
+  bigTitle: { fontSize: 20, fontWeight: '800' },
+  bodyText: { fontSize: 13, lineHeight: 19 },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 8,
+    padding: 10,
+  },
+  infoRowText: { fontSize: 13, fontWeight: '700' },
+  primaryBtn: {
+    height: 54,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  gridRow: { flexDirection: 'row', gap: 10 },
+  shortcutCard: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 14,
+    gap: 4,
+  },
+  shortcutTitle: { fontSize: 14, fontWeight: '700', marginTop: 4 },
+  shortcutSub: { fontSize: 12 },
 });
