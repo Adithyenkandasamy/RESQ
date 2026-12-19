@@ -28,6 +28,7 @@ from app.schemas.admin import (
     AdminAmbulanceUpdate,
     AdminDashboardResponse,
     AdminEmergencySummary,
+    AdminUserCreate,
     AdminUserUpdate,
 )
 from app.schemas.auth import UserResponse
@@ -417,6 +418,42 @@ async def list_admin_users(
     return [UserResponse.model_validate(u) for u in users]
 
 
+@router.post(
+    "/users",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new user account",
+)
+async def create_admin_user(
+    payload: AdminUserCreate,
+    session: AsyncSession = Depends(get_db_session),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> UserResponse:
+    """Create a user of any role with a securely hashed password."""
+    from app.core.security import hash_password
+
+    normalized_email = payload.email.strip().lower()
+    existing = await session.execute(select(User).where(User.email == normalized_email))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A user with this email address already exists.",
+        )
+
+    user = User(
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        role=payload.role,
+        is_active=payload.is_active,
+        hospital_id=payload.hospital_id,
+        ambulance_id=payload.ambulance_id,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+    return UserResponse.model_validate(user)
+
+
 @router.patch(
     "/users/{user_id}",
     response_model=UserResponse,
@@ -428,13 +465,27 @@ async def update_admin_user(
     session: AsyncSession = Depends(get_db_session),
     _: User = Depends(require_roles(UserRole.ADMIN)),
 ) -> UserResponse:
-    """Activate/deactivate a user or update role/facility assignments."""
+    """Update email, password, role, active state, or facility assignments."""
     user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found.",
         )
+    if payload.email is not None:
+        normalized_email = payload.email.strip().lower()
+        if normalized_email != user.email:
+            existing = await session.execute(select(User).where(User.email == normalized_email))
+            if existing.scalar_one_or_none() is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Another user already uses this email address.",
+                )
+            user.email = normalized_email
+    if payload.password is not None:
+        from app.core.security import hash_password
+
+        user.password_hash = hash_password(payload.password)
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.role is not None:
@@ -446,6 +497,41 @@ async def update_admin_user(
     await session.commit()
     await session.refresh(user)
     return UserResponse.model_validate(user)
+
+
+@router.delete(
+    "/users/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a user account",
+)
+async def delete_admin_user(
+    user_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db_session),
+    current_admin: User = Depends(require_roles(UserRole.ADMIN)),
+) -> None:
+    """Delete a user account, refusing self-delete or records linked to emergencies."""
+    from sqlalchemy.exc import IntegrityError
+
+    if user_id == current_admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot delete your own administrator account.",
+        )
+    user = await session.get(User, user_id)
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    await session.delete(user)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This user is linked to historical emergency records and cannot be deleted. Deactivate the account instead.",
+        ) from None
 
 
 # ── Admin Emergency Monitoring ───────────────────────────────────────

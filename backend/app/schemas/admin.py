@@ -64,11 +64,26 @@ class AdminAmbulanceResponse(BaseModel):
     updated_at: datetime
 
 
+class AdminUserCreate(BaseModel):
+    """Payload for creating a new user account as an administrator."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=8, max_length=128)
+    role: UserRole = Field(default=UserRole.CITIZEN)
+    is_active: bool = Field(default=True)
+    hospital_id: uuid.UUID | None = None
+    ambulance_id: uuid.UUID | None = None
+
+
 class AdminUserUpdate(BaseModel):
     """Payload for updating a user account."""
 
     model_config = ConfigDict(extra="forbid")
 
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
     is_active: bool | None = None
     role: UserRole | None = None
     hospital_id: uuid.UUID | None = None

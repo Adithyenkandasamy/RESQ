@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Image,
   Linking,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,99 +11,126 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { CitizenApi } from '../api/citizen';
 import { useAuth } from '../context/AuthContext';
 import { AppButton } from '../components/AppButton';
 import { AppInput } from '../components/AppInput';
-import { Card } from '../components/Card';
-import { LocationMapPicker } from '../components/LocationMapPicker';
-import { StatusBadge } from '../components/StatusBadge';
 import { Colors, Radius, Spacing } from '../constants/theme';
-
-const INCIDENT_TYPES = [
-  { id: 'ACCIDENT', label: 'Accident' },
-  { id: 'CARDIAC', label: 'Chest / Breathing' },
-  { id: 'BLEEDING', label: 'Bleeding' },
-  { id: 'STROKE', label: 'Unconscious' },
-  { id: 'BURN', label: 'Burn / Injury' },
-  { id: 'OTHER', label: 'Other' },
-] as const;
 
 export default function HomeScreen() {
   const { user, logout } = useAuth();
-  const [showFlow, setShowFlow] = useState(false);
-  const [incidentType, setIncidentType] = useState<string>('ACCIDENT');
-  const [isPatient, setIsPatient] = useState<boolean>(true);
+  const params = useLocalSearchParams<{ lat?: string; lng?: string }>();
+
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [locating, setLocating] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [isPatient, setIsPatient] = useState(true);
   const [description, setDescription] = useState('');
-  const [requesterName, setRequesterName] = useState('');
   const [patientName, setPatientName] = useState('');
   const [phone, setPhone] = useState('');
-  const [latText, setLatText] = useState('');
-  const [lngText, setLngText] = useState('');
-  const [locStatus, setLocStatus] = useState<'idle' | 'locating' | 'ready' | 'error'>('idle');
+  const [imageDataUrl, setImageDataUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const captureGps = async () => {
-    setLocStatus('locating');
-    setError('');
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        setLocStatus('error');
-        setError('Location permission denied. Pick a pin using Google Maps or enter coordinates.');
-        return;
+  // Pick up confirmed coordinates returned from /pick-location in-app map
+  useEffect(() => {
+    if (params.lat && params.lng) {
+      const lat = Number(params.lat);
+      const lng = Number(params.lng);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        setCoords({ latitude: lat, longitude: lng });
+        setLocating(false);
+        setError('');
       }
-      const pos = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-      });
-      setLatText(pos.coords.latitude.toFixed(6));
-      setLngText(pos.coords.longitude.toFixed(6));
-      setLocStatus('ready');
-    } catch {
-      setLocStatus('error');
-      setError('Could not read GPS. Pick a pin via Google Maps or type coordinates.');
     }
+  }, [params.lat, params.lng]);
+
+  // Silently fetch GPS once on initial open if user hasn't pinned on map yet
+  useEffect(() => {
+    if (params.lat && params.lng) return;
+    let active = true;
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          const pos = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          if (active) {
+            setCoords({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+            });
+          }
+        }
+      } catch {
+        // User can tap "Set Location on Map" inside the app
+      } finally {
+        if (active) setLocating(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [params.lat, params.lng]);
+
+  const handleOpenMapPicker = () => {
+    router.push({
+      pathname: '/pick-location',
+      params: coords
+        ? { lat: String(coords.latitude), lng: String(coords.longitude) }
+        : undefined,
+    });
   };
 
-  const handleStartSos = async () => {
-    setShowFlow(true);
-    if (locStatus === 'idle') {
-      await captureGps();
-    }
-  };
-
-  const handleRequestAmbulance = async () => {
-    const lat = Number(latText);
-    const lng = Number(lngText);
-    if (
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lng) ||
-      lat < -90 ||
-      lat > 90 ||
-      lng < -180 ||
-      lng > 180
-    ) {
-      setError('Please confirm a valid location using GPS, Google Maps, or coordinates.');
+  const handlePickWebImage = (event: any) => {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (file.size > 3 * 1024 * 1024) {
+      setError('Image must be under 3 MB.');
       return;
     }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageDataUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
+  const handleSendSos = async () => {
     setError('');
     setSubmitting(true);
     try {
+      if (!coords) {
+        setSubmitting(false);
+        handleOpenMapPicker();
+        return;
+      }
+
       const created = await CitizenApi.createEmergency({
-        incident_type: incidentType,
+        incident_type: 'EMERGENCY',
         incident_description: description.trim() || undefined,
-        incident_latitude: lat,
-        incident_longitude: lng,
+        incident_latitude: coords.latitude,
+        incident_longitude: coords.longitude,
         patient_info: {
           requester_is_patient: isPatient,
-          ...(requesterName.trim() ? { requester_name: requesterName.trim() } : {}),
           ...(patientName.trim() ? { name: patientName.trim() } : {}),
           ...(phone.trim() ? { phone: phone.trim() } : {}),
         },
       });
+
+      if (imageDataUrl) {
+        try {
+          await CitizenApi.uploadImage(created.id, imageDataUrl);
+        } catch {
+          // Never block tracking navigation if optional photo upload fails
+        }
+      }
+
+      setDrawerOpen(false);
       router.push(`/tracking/${created.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not send emergency request.');
@@ -109,9 +139,13 @@ export default function HomeScreen() {
     }
   };
 
+  const hasOptionalData = Boolean(
+    patientName.trim() || phone.trim() || description.trim() || imageDataUrl
+  );
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      {/* Calm Minimal Top Bar */}
+      {/* Minimal Header */}
       <View style={styles.topRow}>
         <View style={styles.brandRow}>
           <View style={styles.shield}>
@@ -120,7 +154,7 @@ export default function HomeScreen() {
           <View>
             <Text style={styles.brandName}>RESQ</Text>
             <Text style={styles.email} numberOfLines={1}>
-              {user?.email || 'Citizen Safety Portal'}
+              {user?.email || 'Emergency Help'}
             </Text>
           </View>
         </View>
@@ -135,197 +169,173 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Hero: Single Dominant Emergency SOS Button */}
-      {!showFlow ? (
-        <View style={styles.hero}>
-          <Text style={styles.heroTitle}>Need emergency help?</Text>
-          <Text style={styles.heroSubtitle}>
-            Tap below to alert the nearest verified ambulance crew immediately.
-          </Text>
-
-          <View style={styles.sosOuterRing}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Request Emergency Help"
-              style={styles.sosCircle}
-              onPress={handleStartSos}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.sosLabel}>SOS</Text>
-              <Text style={styles.sosSubLabel}>Request Emergency Help</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.helplineRow}>
-            <TouchableOpacity
-              style={styles.helplinePill}
-              onPress={() => Linking.openURL('tel:108').catch(() => {})}
-            >
-              <Text style={styles.helplineText}>Call 108 · Ambulance</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.helplinePill}
-              onPress={() => Linking.openURL('tel:112').catch(() => {})}
-            >
-              <Text style={styles.helplineText}>Call 112 · National SOS</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      ) : (
-        <>
-          <View style={styles.flowHeader}>
-            <Text style={styles.flowTitle}>Confirm Emergency Details</Text>
-            <TouchableOpacity onPress={() => setShowFlow(false)}>
-              <Text style={styles.cancelLink}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Step 1: Location Confirmation */}
-          <Card>
-            <View style={styles.locHeader}>
-              <Text style={styles.sectionTitle}>1. Incident Location</Text>
-              <StatusBadge
-                label={
-                  locStatus === 'ready'
-                    ? 'GPS READY'
-                    : locStatus === 'locating'
-                    ? 'LOCATING'
-                    : 'CONFIRM'
-                }
-                tone={locStatus === 'ready' ? 'success' : 'warning'}
-              />
-            </View>
-            <AppButton
-              title={locStatus === 'ready' ? 'Refresh My GPS Location' : 'Use My Current GPS'}
-              onPress={captureGps}
-              loading={locStatus === 'locating'}
-            />
-            <LocationMapPicker
-              latitude={latText ? Number(latText) : null}
-              longitude={lngText ? Number(lngText) : null}
-              onSelect={(coords) => {
-                setLatText(coords.latitude.toFixed(6));
-                setLngText(coords.longitude.toFixed(6));
-                setLocStatus('ready');
-                setError('');
-              }}
-            />
-            <View style={styles.coordRow}>
-              <View style={styles.flex}>
-                <AppInput
-                  label="Latitude"
-                  value={latText}
-                  onChangeText={setLatText}
-                  keyboardType="numeric"
-                  placeholder="12.9716"
-                />
-              </View>
-              <View style={styles.flex}>
-                <AppInput
-                  label="Longitude"
-                  value={lngText}
-                  onChangeText={setLngText}
-                  keyboardType="numeric"
-                  placeholder="77.5946"
-                />
-              </View>
-            </View>
-          </Card>
-
-          {/* Step 2: Optional Type & Requester vs Patient */}
-          <Card>
-            <Text style={styles.sectionTitle}>2. Emergency Type</Text>
-            <View style={styles.grid}>
-              {INCIDENT_TYPES.map((type) => {
-                const active = incidentType === type.id;
-                return (
-                  <TouchableOpacity
-                    key={type.id}
-                    onPress={() => setIncidentType(type.id)}
-                    style={[styles.chip, active && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {type.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <Text style={[styles.sectionTitle, { marginTop: Spacing.sm }]}>
-              3. Are you the patient?
+      {/* Center Hero: One Dominant SOS Button */}
+      <View style={styles.hero}>
+        <View style={styles.sosOuterRing}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Request Emergency Help"
+            style={styles.sosCircle}
+            onPress={handleSendSos}
+            disabled={submitting}
+            activeOpacity={0.85}
+          >
+            <Text style={styles.sosLabel}>{submitting ? 'SENDING' : 'SOS'}</Text>
+            <Text style={styles.sosSubLabel}>
+              {submitting ? 'Alerting nearest ambulance…' : 'Tap to Send Help Now'}
             </Text>
-            <View style={styles.roleRow}>
-              <TouchableOpacity
-                style={[styles.roleToggle, isPatient && styles.roleToggleActive]}
-                onPress={() => setIsPatient(true)}
-              >
-                <Text style={[styles.roleToggleText, isPatient && styles.roleToggleTextActive]}>
-                  Yes, I am the patient
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.roleToggle, !isPatient && styles.roleToggleActive]}
-                onPress={() => setIsPatient(false)}
-              >
-                <Text style={[styles.roleToggleText, !isPatient && styles.roleToggleTextActive]}>
-                  Calling for someone else
-                </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Clean In-App Location Pill (Delivery App Style) */}
+        <TouchableOpacity style={styles.locationPill} onPress={handleOpenMapPicker}>
+          <Text style={styles.locationPillIcon}>📍</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.locationPillTitle}>
+              {coords
+                ? 'Pinned Emergency Location'
+                : locating
+                ? 'Finding your spot…'
+                : 'Set Location on Map'}
+            </Text>
+            <Text style={styles.locationPillSub}>
+              {coords
+                ? `${coords.latitude.toFixed(5)}, ${coords.longitude.toFixed(5)} · Tap to change`
+                : 'Tap to drop pin inside app'}
+            </Text>
+          </View>
+          <Text style={styles.changeText}>{coords ? 'Change' : 'Pick →'}</Text>
+        </TouchableOpacity>
+
+        {/* Optional Patient Details & Photo Drawer Trigger */}
+        <TouchableOpacity
+          style={styles.drawerTrigger}
+          onPress={() => setDrawerOpen(true)}
+        >
+          <Text style={styles.drawerTriggerText}>
+            {hasOptionalData
+              ? '✓ Patient details / photo added (Tap to edit)'
+              : '+ Add patient details or photo (optional)'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      {/* Direct Call Pills */}
+      <View style={styles.helplineRow}>
+        <TouchableOpacity
+          style={styles.helplinePill}
+          onPress={() => Linking.openURL('tel:108').catch(() => {})}
+        >
+          <Text style={styles.helplineText}>Call 108 · Ambulance</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.helplinePill}
+          onPress={() => Linking.openURL('tel:112').catch(() => {})}
+        >
+          <Text style={styles.helplineText}>Call 112 · National SOS</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Slide-Up Optional Patient Details & Photo Drawer */}
+      <Modal
+        visible={drawerOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDrawerOpen(false)}
+      >
+        <View style={styles.drawerBackdrop}>
+          <View style={styles.drawerSheet}>
+            <View style={styles.drawerHeader}>
+              <Text style={styles.drawerTitle}>Patient Details (Optional)</Text>
+              <TouchableOpacity onPress={() => setDrawerOpen(false)}>
+                <Text style={styles.drawerClose}>Done</Text>
               </TouchableOpacity>
             </View>
 
-            {!isPatient && (
+            <ScrollView contentContainerStyle={styles.drawerBody} keyboardShouldPersistTaps="handled">
+              <View style={styles.roleRow}>
+                <TouchableOpacity
+                  style={[styles.roleToggle, isPatient && styles.roleToggleActive]}
+                  onPress={() => setIsPatient(true)}
+                >
+                  <Text style={[styles.roleToggleText, isPatient && styles.roleToggleTextActive]}>
+                    I am the patient
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.roleToggle, !isPatient && styles.roleToggleActive]}
+                  onPress={() => setIsPatient(false)}
+                >
+                  <Text style={[styles.roleToggleText, !isPatient && styles.roleToggleTextActive]}>
+                    Calling for someone else
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
               <AppInput
-                label="Your Name (Requester, optional)"
-                value={requesterName}
-                onChangeText={setRequesterName}
+                label="Patient Name (optional)"
+                value={patientName}
+                onChangeText={setPatientName}
                 placeholder="Optional"
               />
-            )}
-            <AppInput
-              label="Patient Name (optional)"
-              value={patientName}
-              onChangeText={setPatientName}
-              placeholder="Optional"
-            />
-            <AppInput
-              label="Contact Phone (optional)"
-              value={phone}
-              onChangeText={setPhone}
-              keyboardType="phone-pad"
-              placeholder="Optional"
-            />
-            <AppInput
-              label="Short Note / Symptoms (optional)"
-              value={description}
-              onChangeText={setDescription}
-              multiline
-              placeholder="What happened? Optional — do not delay help."
-            />
-          </Card>
+              <AppInput
+                label="Phone Number (optional)"
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                placeholder="Optional"
+              />
+              <AppInput
+                label="Short Note (optional)"
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                placeholder="Landmark or quick note for ambulance"
+              />
 
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+              {/* Optional Scene / Patient Photo Upload */}
+              <View style={styles.photoBox}>
+                <Text style={styles.photoLabel}>Upload Scene / Patient Photo (optional)</Text>
+                {Platform.OS === 'web' && (
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePickWebImage}
+                    style={{ fontSize: 13 }}
+                  />
+                )}
+                {imageDataUrl && (
+                  <View style={styles.previewRow}>
+                    <Image source={{ uri: imageDataUrl }} style={styles.previewImg} />
+                    <TouchableOpacity onPress={() => setImageDataUrl(null)}>
+                      <Text style={styles.removePhoto}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
 
-          <AppButton
-            title="SEND EMERGENCY REQUEST"
-            variant="danger"
-            onPress={handleRequestAmbulance}
-            loading={submitting}
-          />
-        </>
-      )}
+              <AppButton
+                title="Save & Close Drawer"
+                onPress={() => setDrawerOpen(false)}
+              />
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   container: {
     flexGrow: 1,
     padding: Spacing.lg,
-    gap: Spacing.lg,
+    gap: Spacing.md,
     backgroundColor: Colors.bg,
-    paddingBottom: Spacing.xl * 2,
+    justifyContent: 'space-between',
+    paddingBottom: Spacing.xl,
   },
   topRow: {
     flexDirection: 'row',
@@ -375,24 +385,9 @@ const styles = StyleSheet.create({
     color: Colors.text,
   },
   hero: {
-    flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 32,
     gap: 18,
-  },
-  heroTitle: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: Colors.text,
-    textAlign: 'center',
-  },
-  heroSubtitle: {
-    fontSize: 15,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    maxWidth: 300,
-    lineHeight: 22,
+    paddingVertical: 16,
   },
   sosOuterRing: {
     width: 232,
@@ -401,7 +396,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.dangerSoft,
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 14,
   },
   sosCircle: {
     width: 196,
@@ -418,7 +412,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
   },
   sosLabel: {
-    fontSize: 38,
+    fontSize: 40,
     fontWeight: '900',
     color: '#FFFFFF',
     letterSpacing: 2,
@@ -430,12 +424,65 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 4,
   },
+  locationPill: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  locationPillIcon: {
+    fontSize: 20,
+  },
+  locationPillTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  locationPillSub: {
+    fontSize: 12,
+    color: Colors.textMuted,
+    marginTop: 1,
+  },
+  changeText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  drawerTrigger: {
+    width: '100%',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderStyle: 'dashed',
+    borderRadius: Radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+    backgroundColor: Colors.surface,
+  },
+  drawerTriggerText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+  error: {
+    fontSize: 13,
+    color: Colors.danger,
+    textAlign: 'center',
+    fontWeight: '600',
+    backgroundColor: Colors.dangerSoft,
+    borderRadius: Radius.sm,
+    padding: 10,
+  },
   helplineRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'center',
     gap: 10,
-    marginTop: 8,
   },
   helplinePill: {
     backgroundColor: Colors.surface,
@@ -450,51 +497,39 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.text,
   },
-  flowHeader: {
+  drawerBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
+    justifyContent: 'flex-end',
+  },
+  drawerSheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: '85%',
+  },
+  drawerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
   },
-  flowTitle: {
-    fontSize: 18,
+  drawerTitle: {
+    fontSize: 16,
     fontWeight: '800',
     color: Colors.text,
   },
-  cancelLink: {
+  drawerClose: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '700',
     color: Colors.primary,
   },
-  sectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: Colors.text,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  chip: {
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: Radius.full,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    backgroundColor: Colors.bg,
-  },
-  chipActive: {
-    borderColor: Colors.primary,
-    backgroundColor: Colors.infoSoft,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-  chipTextActive: {
-    color: Colors.primaryDark,
-    fontWeight: '700',
+  drawerBody: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
   },
   roleRow: {
     flexDirection: 'row',
@@ -524,19 +559,33 @@ const styles = StyleSheet.create({
     color: Colors.success,
     fontWeight: '700',
   },
-  locHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  photoBox: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: Radius.md,
+    padding: 12,
+    gap: 8,
+    backgroundColor: Colors.bg,
   },
-  coordRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  error: {
+  photoLabel: {
     fontSize: 13,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  previewImg: {
+    width: 72,
+    height: 72,
+    borderRadius: Radius.sm,
+    backgroundColor: '#E2E8F0',
+  },
+  removePhoto: {
+    fontSize: 13,
+    fontWeight: '700',
     color: Colors.danger,
-    textAlign: 'center',
-    fontWeight: '600',
   },
 });
