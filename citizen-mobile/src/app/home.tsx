@@ -152,7 +152,7 @@ export default function HomeScreen() {
             <Text style={styles.shieldText}>R</Text>
           </View>
           <View>
-            <Text style={styles.brandName}>RESQ</Text>
+            <Text style={styles.brandName}>RESQ-CITIZEN</Text>
             <Text style={styles.email} numberOfLines={1}>
               {user?.email || 'Emergency Help'}
             </Text>

@@ -134,8 +134,8 @@ function Sidebar({
             <span className="flex h-7 w-7 items-center justify-center rounded bg-primary text-white text-[11px] font-bold shrink-0">
               R
             </span>
-            <span className="text-[15px] font-semibold text-navy tracking-tight">
-              RESQ
+            <span className="text-[14px] font-bold text-navy tracking-tight">
+              RESQ-HOSPITAL
             </span>
           </Link>
         )}

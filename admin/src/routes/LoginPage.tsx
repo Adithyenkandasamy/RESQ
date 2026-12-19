@@ -45,7 +45,7 @@ export function LoginPage() {
             R
           </div>
           <h1 className="text-[24px] font-semibold text-navy tracking-tight">
-            RESQ
+            RESQ-ADMIN
           </h1>
           <p className="text-[13px] text-navy-secondary mt-1">
             Emergency Response Coordination

@@ -38,7 +38,7 @@ export default function LoginScreen() {
     >
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.header}>
-          <Text style={styles.brand}>RESQ Citizen</Text>
+          <Text style={styles.brand}>RESQ-CITIZEN</Text>
           <Text style={styles.subtitle}>
             Sign in once to request the nearest verified ambulance with live GPS tracking.
           </Text>

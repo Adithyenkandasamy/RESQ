@@ -136,8 +136,8 @@ function Sidebar({
               R
             </span>
             <div className="leading-tight">
-              <span className="text-[14px] font-semibold text-white tracking-tight block">
-                RESQ
+              <span className="text-[13px] font-bold text-white tracking-tight block">
+                RESQ-ADMIN
               </span>
               <span className="text-[10px] font-medium text-emerald-400 uppercase tracking-wider block">
                 Command Center
