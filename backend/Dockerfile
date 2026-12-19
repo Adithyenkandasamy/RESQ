@@ -34,11 +34,11 @@ COPY alembic.ini .
 
 # ── Create non-root user ──
 RUN groupadd --system appuser && \
-    useradd --system --gid appuser appuser && \
+    useradd --system --gid appuser --create-home appuser && \
     chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
 
 # Production startup — single worker maintains in-memory Socket.IO state coherence without external message brokers.
-CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["/app/.venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

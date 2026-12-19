@@ -3,6 +3,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    container_name: resq-backend
     ports:
       - "8000:8000"
     env_file:
@@ -10,6 +11,20 @@ services:
     environment:
       APP_ENV: development
       CORS_ORIGINS: "http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:8081"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - resq-net
     restart: unless-stopped
 
   hospital:
@@ -18,10 +33,14 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: ""
+    container_name: resq-hospital
     ports:
       - "3001:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    networks:
+      - resq-net
     restart: unless-stopped
 
   admin:
@@ -30,10 +49,14 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: ""
+    container_name: resq-admin
     ports:
       - "3002:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    networks:
+      - resq-net
     restart: unless-stopped
 
   citizen:
@@ -42,10 +65,14 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: ""
+    container_name: resq-citizen
     ports:
       - "3003:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    networks:
+      - resq-net
     restart: unless-stopped
 
   ambulance:
@@ -54,8 +81,17 @@ services:
       dockerfile: Dockerfile
       args:
         EXPO_PUBLIC_API_BASE_URL: ""
+    container_name: resq-ambulance
     ports:
       - "8081:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    networks:
+      - resq-net
     restart: unless-stopped
+
+networks:
+  resq-net:
+    name: resq-net
+    driver: bridge

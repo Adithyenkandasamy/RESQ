@@ -149,7 +149,7 @@ For the complete copy-paste command sheet (local, Docker Compose, plain Docker, 
 
 ### Quick Start with Docker Compose
 ```bash
-docker compose up --build
+docker-compose up --build
 ```
 | Service | URL |
 | :--- | :--- |

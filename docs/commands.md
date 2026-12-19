@@ -64,32 +64,32 @@ Platform shortcuts: `npm run android`, `npm run ios`, `npm run web`.
 
 ### All 5 apps together
 ```bash
-docker compose up --build
+docker-compose up --build
 ```
 Run detached (background):
 ```bash
-docker compose up --build -d
+docker-compose up --build -d
 ```
 Stop & remove containers:
 ```bash
-docker compose down
+docker-compose down
 ```
 Tail logs for one service:
 ```bash
-docker compose logs -f backend
+docker-compose logs -f backend
 ```
 
 ### Individual apps with Docker Compose
 Start the backend first (all nginx frontends proxy `/api/` and `/socket.io/` to `backend:8000`):
 ```bash
-docker compose up --build backend
+docker-compose up --build backend
 ```
 Then start any app you need:
 ```bash
-docker compose up --build hospital    # http://localhost:3001
-docker compose up --build admin       # http://localhost:3002
-docker compose up --build citizen     # http://localhost:3003
-docker compose up --build ambulance   # http://localhost:8081
+docker-compose up --build hospital    # http://localhost:3001
+docker-compose up --build admin       # http://localhost:3002
+docker-compose up --build citizen     # http://localhost:3003
+docker-compose up --build ambulance   # http://localhost:8081
 ```
 
 ---
