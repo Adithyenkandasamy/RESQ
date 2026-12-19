@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = ""
 
     # ── CORS ─────────────────────────────────────────────────────
-    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:8081"
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:5173,http://localhost:8081"
 
     # ── Cache ────────────────────────────────────────────────────
     CACHE_DEFAULT_TTL: int = 300  # seconds

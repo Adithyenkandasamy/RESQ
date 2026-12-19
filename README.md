@@ -1,10 +1,12 @@
 # RESQ — Emergency Response Coordination System (ERCS)
 
-**RESQ (ERCS)** is a real-time emergency healthcare coordination platform connecting **Ambulance Field Paramedics**, **Hospital ER Staff**, and **Central Dispatch Administrators** across three services:
+**RESQ (ERCS)** is a real-time emergency healthcare coordination platform connecting **Citizens**, **Ambulance Field Paramedics**, **Hospital ER Staff**, and **Central Dispatch Administrators** across one shared backend and four separate stateless web/PWA apps:
 
-- **`backend/`** — FastAPI + Socket.IO server for triage, concurrency-safe hospital matching, clinical AI/speech transcription, and real-time event broadcasting.
-- **`frontend/`** — React 19 + TypeScript + Vite web dashboard for Hospital ERs and Central Dispatch.
-- **`ambulance-mobile/`** — React Native (Expo) mobile application for field ambulance crews.
+- **`backend/`** — Single shared FastAPI + Socket.IO server (port `8000`) for triage, concurrency-safe hospital matching, clinical AI/speech transcription, and real-time event broadcasting.
+- **`hospital/`** — Standalone stateless React 19 + TypeScript + Vite web app for Hospital ER staff (port `3001`).
+- **`admin/`** — Standalone stateless React 19 + TypeScript + Vite web app for Central Dispatch Administrators (port `3002`).
+- **`ambulance-mobile/`** — Expo / React Native Web **PWA** for field ambulance crews (port `8081`, `npm run build:pwa`).
+- **`citizen/`** — Standalone **PWA** for normal people with one-tap SOS, GPS sharing, emergency helplines, and offline first-aid guide (port `3003`).
 
 ---
 
@@ -84,20 +86,25 @@ RESQ_Hackathon/
 │   ├── Dockerfile
 │   └── compose.yaml                       # Local Docker Compose dev setup
 │
-├── frontend/                              # React 19 + TypeScript + Vite web dashboard
-│   ├── src/
-│   │   ├── api/                           # Axios client (client.ts)
-│   │   ├── features/
-│   │   │   ├── admin/                     # Admin metrics & management views
-│   │   │   └── hospital/                  # Hospital triage dashboard & case management
-│   │   ├── lib/socket.ts                  # Socket.IO client & real-time cache sync
-│   │   └── tests/                         # Vitest + Testing Library + MSW test suite
-│   ├── vite.config.ts                     # Vite config & /api, /socket.io dev proxy
+├── hospital/                              # Standalone Hospital ER portal (Vite, port 3001)
+│   ├── src/features/hospital/             # Triage dashboard, cases, profile
+│   ├── vite.config.ts                     # /api, /socket.io dev proxy
 │   └── package.json
 │
-├── ambulance-mobile/                      # Expo SDK 57 + React Native field app
+├── admin/                                 # Standalone Central Admin portal (Vite, port 3002)
+│   ├── src/features/admin/                # Metrics, hospitals, ambulances, users, emergencies
+│   ├── vite.config.ts                     # /api, /socket.io dev proxy
+│   └── package.json
+│
+├── citizen/                               # Standalone Citizen Emergency SOS PWA (Vite, port 3003)
+│   ├── public/manifest.json & sw.js       # Offline-capable PWA shell
+│   ├── src/App.tsx                        # One-tap SOS, GPS capture, offline first-aid guide
+│   └── package.json
+│
+├── ambulance-mobile/                      # Expo SDK 57 + React Native Web PWA (port 8081)
+│   ├── public/manifest.json & sw.js       # PWA manifest & service worker
 │   ├── src/
-│   │   ├── app/                           # Expo Router file-based screens (tabs & emergency flows)
+│   │   ├── app/                           # Expo Router screens + +html.tsx PWA shell
 │   │   ├── api/                           # API client (client.ts)
 │   │   ├── context/                       # AuthContext & EmergencyContext
 │   │   ├── services/                      # GPS location, media/audio, Socket.IO client
@@ -197,7 +204,7 @@ RESQ_Hackathon/
    - `npm run preview` — Previews the production build locally
    - `npm test` / `npm run test:watch` — Runs Vitest unit & integration tests
 
-> **Note**: In `frontend/src/features/admin/index.tsx`, `AdminAmbulances` and `AdminUsers` currently render `BackendEndpointRequired` placeholders, and `AdminEmergencies` renders a skeleton view.
+> **Note**: In `frontend/src/features/admin/`, `Ambulances.tsx` and `Users.tsx` currently render `BackendEndpointRequired` placeholders, and `Emergencies.tsx` renders a skeleton view.
 
 ---
 
