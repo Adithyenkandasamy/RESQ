@@ -176,6 +176,33 @@ async def login(
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
+    # Ambulance units self-register and must be verified before crew can sign in.
+    if user.role == UserRole.AMBULANCE_CREW and user.ambulance_id is not None:
+        amb_stmt = select(Ambulance).where(Ambulance.id == user.ambulance_id)
+        ambulance = (await session.execute(amb_stmt)).scalar_one_or_none()
+        if ambulance is not None and ambulance.verification_status != VerificationStatus.APPROVED:
+            if ambulance.verification_status == VerificationStatus.REJECTED:
+                detail = (
+                    "Your ambulance registration was not approved. "
+                    + "Contact an administrator for details."
+                )
+            else:
+                detail = (
+                    "Your ambulance registration is pending administrator approval. "
+                    + "You will be able to sign in once it is verified."
+                )
+            logger.info(
+                "Login blocked for user %s: ambulance %s is %s",
+                user.id,
+                ambulance.id,
+                ambulance.verification_status.value,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=detail,
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
     if not user.is_active:
         logger.warning("Login rejected for inactive user: %s", user.id)
         raise HTTPException(

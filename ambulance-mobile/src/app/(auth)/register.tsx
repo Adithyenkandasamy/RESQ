@@ -8,6 +8,7 @@ import {
   Platform,
   TouchableOpacity,
   useColorScheme,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../context/AuthContext';
@@ -74,7 +75,11 @@ export default function RegisterScreen() {
         ambulance_identifier: ambulanceIdentifier.trim().toUpperCase(),
         contact_number: (contactNumber || mobile).trim() || undefined,
       });
-      router.replace('/(tabs)/home');
+      Alert.alert(
+        'Registration Submitted',
+        'Your ambulance unit is pending administrator verification. You can sign in once it is approved.',
+        [{ text: 'Go to Sign In', onPress: () => router.replace('/(auth)/login') }]
+      );
     } catch (err: any) {
       setErrorMessage(err.message || 'Registration failed. Check network or email.');
     } finally {

@@ -97,8 +97,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     try {
       await AuthApi.registerCrew(payload);
-      // Auto login after registration
-      await login({ email: payload.email, password: payload.password });
+      // Do not auto-login: new ambulance units must be verified by an admin first.
     } finally {
       setIsLoading(false);
     }
