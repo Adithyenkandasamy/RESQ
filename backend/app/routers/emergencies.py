@@ -740,6 +740,10 @@ async def create_emergency(
         for unit in available_units:
             if not _has_fresh_ambulance_location(unit):
                 continue
+            # The helper validates these fields at runtime, but mypy cannot
+            # carry that guarantee across a helper call.
+            if unit.latitude is None or unit.longitude is None:
+                continue
             dist = haversine_distance(
                 emergency.incident_latitude,
                 emergency.incident_longitude,
