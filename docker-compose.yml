@@ -8,6 +8,8 @@ services:
       - "8000:8000"
     env_file:
       - ./backend/.env
+    volumes:
+      - ./backend/certs:/app/certs:ro
     environment:
       APP_ENV: development
       CORS_ORIGINS: "http://localhost:3001,http://localhost:3002,http://localhost:8081,http://localhost:8082"

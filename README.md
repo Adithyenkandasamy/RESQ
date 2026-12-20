@@ -159,13 +159,15 @@ docker-compose up --build
 | **Citizen SOS PWA** | `http://localhost:3003` |
 | **Ambulance Crew PWA** | `http://localhost:8081` |
 
+For hosted PostgreSQL providers that use a private CA, download the provider CA certificate to `backend/certs/ca.pem`, set `DATABASE_SSL_CA_CERT=/app/certs/ca.pem` in `backend/.env`, then restart the stack. The root Compose file mounts this directory read-only. When running the backend directly on your host, set `DATABASE_SSL_CA_CERT` to the certificate’s host path. TLS certificate and hostname verification remain enabled.
+
 ### Backend Environment Variables (`backend/.env`)
 
 | Variable | Description | Default / Example |
 | :--- | :--- | :--- |
 | `APP_NAME`, `APP_VERSION`, `APP_ENV`, `DEBUG`, `LOG_LEVEL`, `API_V1_PREFIX` | Application metadata, logging, and route prefix | `development`, `INFO`, `/api/v1` |
 | `DATABASE_URL` | Async PostgreSQL connection string (`postgresql+asyncpg://...`) | `""` (server starts without DB; `/health/ready` reports DB status) |
-| `DATABASE_SSL_CA_CERT` | Optional CA certificate used to verify PostgreSQL TLS | Empty (system trust store); required when the provider uses a private CA |
+| `DATABASE_SSL_CA_CERT` | Path to the PostgreSQL provider CA certificate used for TLS verification | `/app/certs/ca.pem` in Compose when the provider uses a private CA |
 | `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:5173,http://localhost:8081` |
 | `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration | Development key only outside production; production requires a unique key of at least 32 characters, `HS256`, `60` |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_TRANSCRIPTION_MODEL` | Speech-to-text transcription | `""`, `scribe_v1` |
