@@ -1,16 +1,57 @@
 # RESQ — Emergency Response Coordination System (ERCS)
 
-**RESQ (ERCS)** is a real-time emergency healthcare coordination platform connecting **Citizens**, **Ambulance Field Paramedics**, **Hospital ER Staff**, and **Central Dispatch Administrators** across one shared backend and four separate stateless web/PWA apps:
+**RESQ (ERCS)** is a real-time emergency healthcare coordination platform that connects **Citizens**, **Ambulance Paramedic Crews**, **Hospital ER Staff**, and **Central Dispatch Administrators** on a single shared backend.
 
-- **`backend/`** — Single shared FastAPI + Socket.IO server (port `8000`) for triage, concurrency-safe hospital matching, clinical AI/speech transcription, and real-time event broadcasting.
-- **`hospital/`** — Standalone stateless React 19 + TypeScript + Vite web app for Hospital ER staff (port `3001`).
-- **`admin/`** — Standalone stateless React 19 + TypeScript + Vite web app for Central Dispatch Administrators (port `3002`).
-- **`ambulance-mobile/`** — Expo / React Native Web **PWA** for field ambulance crews (port `8081`, `npm run build:pwa`).
-- **`citizen/`** — Standalone **PWA** for normal people with one-tap SOS, GPS sharing, emergency helplines, and offline first-aid guide (port `3003`).
+Instead of relying on frantic phone calls and guesswork during an emergency, RESQ coordinates the entire golden-hour workflow in real time: reporting an incident with GPS, automatically matching the nearest equipped hospital, locking hospital bed admission safely under concurrency, streaming live ambulance telemetry, and confirming a structured SBAR clinical handover upon arrival.
 
 ---
 
-## System Screenshots
+## Table of Contents
+
+- [Why RESQ Exists (Purpose)](#why-resq-exists-purpose)
+- [Services & User Roles](#services--user-roles)
+- [Screenshots](#screenshots)
+- [How It Works (End-to-End Flow)](#how-it-works-end-to-end-flow)
+- [Repository Structure](#repository-structure)
+- [Tech Stack](#tech-stack)
+- [Prerequisites](#prerequisites)
+- [Quick Start: Run with Docker Compose](#quick-start-run-with-docker-compose)
+- [Database & SSL Setup (Contributors)](#database--ssl-setup-contributors)
+- [Create Login Credentials](#create-login-credentials)
+- [Run Locally (Without Docker)](#run-locally-without-docker)
+- [Environment Variables](#environment-variables)
+- [API Endpoints & Real-Time Events](#api-endpoints--real-time-events)
+- [Testing, Linting & Builds](#testing-linting--builds)
+- [Troubleshooting](#troubleshooting)
+
+---
+
+## Why RESQ Exists (Purpose)
+
+During medical emergencies, delays happen between three disconnected groups:
+1. **Citizens** who need immediate help and nearest-hospital guidance.
+2. **Ambulance crews** who must stabilize the patient while finding an ER that actually has capacity and equipment.
+3. **Hospital ERs & Dispatchers** who need advance patient context (vitals, severity, ETA, voice/SBAR notes) before the ambulance arrives.
+
+RESQ replaces manual coordination with **one shared API and real-time Socket.IO event bus** so every role sees the same live state at the exact same moment.
+
+---
+
+## Services & User Roles
+
+The repository contains **5 services** orchestrated by [`docker-compose.yml`](docker-compose.yml):
+
+| Service (`docker-compose`) | Directory | Port / URL | User Role | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `backend` | `backend/` | `http://localhost:8000` (`/docs`) | Shared API | FastAPI + Socket.IO server for auth, triage, hospital matching, AI/transcription, and real-time broadcasting |
+| `hospital` | `hospital/` | `http://localhost:3001` | **Hospital ER Staff** | View inbound admission requests, accept/decline patients, track incoming ambulances & ETA, review handover notes |
+| `admin` | `admin/` | `http://localhost:3002` | **Central Dispatch Admin** | Monitor live emergencies, approve hospitals, manage ambulance fleet, users/staff, and system metrics |
+| `citizen-mobile` | `citizen-mobile/` | Expo port `8081` | **Citizens** | Mobile/web app for emergency SOS reporting, GPS capture, and tracking |
+| `ambulance-mobile` | `ambulance-mobile/` | Expo port `8082` | **Ambulance Crew** | Mobile/web app for incident reporting, voice notes/AI assistance, GPS telemetry, status updates, and SBAR handover |
+
+---
+
+## Screenshots
 
 All UI screenshots live in [`docs/screenshots/`](docs/screenshots/):
 
@@ -25,19 +66,21 @@ All UI screenshots live in [`docs/screenshots/`](docs/screenshots/):
 
 ---
 
-## Architecture & Emergency Lifecycle
+## How It Works (End-to-End Flow)
+
+### Visual Sequence
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Crew as Paramedic Crew (Mobile)
+    actor Citizen as Citizen / Paramedic Crew
     participant API as FastAPI Backend
     participant DB as PostgreSQL (Async)
     participant Socket as Socket.IO Server
     actor Hosp as Hospital ER (Web)
     actor Admin as Central Admin (Web)
 
-    Crew->>API: Report incident (GPS / patient info / voice note)
+    Citizen->>API: Report incident (GPS / patient info / voice note)
     API->>DB: Commit Emergency (CREATED)
     API->>Socket: Emit emergency.created
     Socket-->>Admin: Real-time incident alert
@@ -50,75 +93,93 @@ sequenceDiagram
     Hosp->>API: Accept admission request
     API->>DB: Atomic DB lock -> Assign hospital (HOSPITAL_CONFIRMED)
     API->>Socket: Emit hospital.assigned & emergency.status.updated
-    Socket-->>Crew: Hospital confirmed
+    Socket-->>Citizen: Hospital confirmed
     Socket-->>Admin: Update fleet & case metrics
 
-    Crew->>API: Update status (TRANSPORTING -> ARRIVED)
+    Citizen->>API: Update status (TRANSPORTING -> ARRIVED) + live GPS
     API->>DB: Commit status & audit history
-    API->>Socket: Emit emergency.status.updated
-    Socket-->>Hosp: Ambulance arrived notification
+    API->>Socket: Emit emergency.status.updated & ambulance.location_updated
+    Socket-->>Hosp: Live ETA & arrival notification
 
-    Crew->>API: Finalize SBAR handover
+    Citizen->>API: Finalize SBAR handover
     API->>DB: Commit HANDOVER_COMPLETED
     API->>Socket: Emit emergency.handover_confirmed
     Socket-->>Hosp: Handover confirmed
 ```
+
+### Emergency Lifecycle (Plain-English Walkthrough)
+
+```text
+CREATED ──► PENDING Hospital Requests ──► HOSPITAL_CONFIRMED ──► TRANSPORTING ──► ARRIVED ──► HANDOVER_COMPLETED
+```
+
+1. **Incident Reported (`CREATED`)** — A citizen triggers SOS or a paramedic crew reports an incident with GPS coordinates, severity/patient info, and optional voice notes/images.
+2. **Hospital Auto-Matching (`PENDING`)** — The backend finds the nearest equipped hospitals (configurable radius & candidate cap) and sends admission requests to them simultaneously.
+3. **Concurrency-Safe Acceptance (`HOSPITAL_CONFIRMED`)** — The first hospital ER to accept wins the atomic database lock and becomes the assigned destination. Other pending requests are handled cleanly so two hospitals never double-book the same patient.
+4. **Live Transport (`TRANSPORTING` → `ARRIVED`)** — The ambulance streams live GPS telemetry and updates status so the hospital ER and admin portal track real-time movement and arrival.
+5. **Clinical Handover (`HANDOVER_COMPLETED`)** — Upon arrival, the crew submits the structured **SBAR** (Situation, Background, Assessment, Recommendation) handover. Optional AI/speech transcription (ElevenLabs + Groq) helps convert voice notes into structured summaries.
+
+> **Real-Time Security:** Socket.IO connections are JWT-authenticated and isolated into role-scoped rooms (`hospital:{id}`, `ambulance:{id}`, `emergency:{id}`, `admin`).
 
 ---
 
 ## Repository Structure
 
 ```text
-RESQ_Hackathon/
-├── backend/                               # FastAPI + Socket.IO API server
+RESQ/
+├── backend/                     # FastAPI + Socket.IO API server (port 8000)
 │   ├── app/
-│   │   ├── main.py                        # ASGI entrypoint (socketio.ASGIApp wrapping FastAPI)
-│   │   ├── config.py                      # Pydantic Settings environment configuration
-│   │   ├── core/                          # JWT security, Socket.IO rooms, logging, cache
-│   │   ├── models/                        # SQLAlchemy 2.0 async models & enums
-│   │   ├── schemas/                       # Pydantic request/response schemas
-│   │   ├── routers/                       # REST endpoints (/auth, /hospitals, /ambulances, /emergencies, /hospital-requests, /admin)
-│   │   └── services/                      # Hospital matching, Groq AI, ElevenLabs transcription
-│   ├── migrations/                        # Alembic database migrations (alembic.ini)
-│   ├── scripts/                           # create_admin.py, export_openapi.py
-│   ├── tests/                             # 15 pytest test files
-│   ├── pyproject.toml                     # uv / Hatchling project & dev dependencies
-│   ├── Dockerfile
-│   └── compose.yaml                       # Local Docker Compose dev setup
+│   │   ├── main.py              # ASGI entrypoint (socketio.ASGIApp wrapping FastAPI)
+│   │   ├── config.py            # Pydantic Settings environment configuration
+│   │   ├── database.py          # Async SQLAlchemy engine + strict TLS SSL handling
+│   │   ├── core/                # JWT security, Socket.IO rooms, logging, cache
+│   │   ├── models/              # SQLAlchemy 2.0 async models & enums
+│   │   ├── schemas/             # Pydantic request/response schemas
+│   │   ├── routers/             # REST endpoints (auth, hospitals, ambulances, emergencies, hospital_requests, admin, health)
+│   │   └── services/            # Hospital matching, Groq AI, ElevenLabs transcription
+│   ├── certs/                   # Place hosted PostgreSQL CA certificate (ca.pem) here
+│   ├── migrations/              # Alembic database migrations
+│   ├── scripts/                 # create_admin.py, export_openapi.py
+│   ├── tests/                   # 16 pytest test files
+│   ├── pyproject.toml           # uv / Hatchling project & dev dependencies
+│   ├── .env.example             # Template for backend/.env
+│   └── Dockerfile
 │
-├── hospital/                              # Standalone Hospital ER portal (Vite, port 3001)
-│   ├── src/features/hospital/             # Triage dashboard, cases, profile
-│   ├── vite.config.ts                     # /api, /socket.io dev proxy
-│   └── package.json
-│
-├── admin/                                 # Standalone Central Admin portal (Vite, port 3002)
-│   ├── src/features/admin/                # Metrics, hospitals, ambulances, users, emergencies
-│   ├── vite.config.ts                     # /api, /socket.io dev proxy
-│   └── package.json
-│
-├── citizen/                               # Standalone Citizen Emergency SOS PWA (Vite, port 3003)
-│   ├── public/manifest.json & sw.js       # Offline-capable PWA shell
-│   ├── src/App.tsx                        # One-tap SOS, GPS capture, offline first-aid guide
-│   └── package.json
-│
-├── ambulance-mobile/                      # Expo SDK 57 + React Native Web PWA (port 8081)
-│   ├── public/manifest.json & sw.js       # PWA manifest & service worker
+├── hospital/                    # Hospital ER Web Portal (React + Vite, port 3001)
 │   ├── src/
-│   │   ├── app/                           # Expo Router screens + +html.tsx PWA shell
-│   │   ├── api/                           # API client (client.ts)
-│   │   ├── context/                       # AuthContext & EmergencyContext
-│   │   ├── services/                      # GPS location, media/audio, Socket.IO client
-│   │   └── types/                         # TypeScript domain & API types
-│   ├── tests/                             # Jest + ts-jest test suite
-│   └── package.json
+│   ├── vite.config.ts
+│   ├── package.json
+│   └── Dockerfile
+│
+├── admin/                       # Central Dispatch Admin Portal (React + Vite, port 3002)
+│   ├── src/
+│   ├── vite.config.ts
+│   ├── package.json
+│   └── Dockerfile
+│
+├── citizen-mobile/              # Citizen Emergency SOS App (Expo, port 8081)
+│   ├── src/
+│   ├── app.json
+│   ├── package.json
+│   └── Dockerfile
+│
+├── ambulance-mobile/            # Ambulance Crew Field App (Expo, port 8082)
+│   ├── src/
+│   ├── tests/                   # Jest + ts-jest test suite
+│   ├── .env.example
+│   ├── app.json
+│   ├── package.json
+│   └── Dockerfile
 │
 ├── docs/
-│   ├── commands.md                        # Local, Docker, testing & build commands
-│   └── screenshots/                       # Application screenshots
-├── docker-compose.yml                     # Runs all 5 services (backend + 4 web/PWA apps)
-├── .dockerignore
-├── .gitignore
-└── stitch_resq_emergency_response_system/ # Stitch UI design prototypes & clinical_precision/DESIGN.md
+│   ├── commands.md              # Extra command cheat sheet
+│   ├── product-research.md      # Product & domain research
+│   ├── SECURITY_AND_SYSTEM_DESIGN_AUDIT.md
+│   └── screenshots/             # Application screenshots
+├── architecture.md              # System architecture details
+├── IMPLEMENTATION_PLAN.md       # Implementation plan
+├── docker-compose.yml           # Orchestrates all 5 services on resq-net
+└── README.md
 ```
 
 ---
@@ -127,74 +188,228 @@ RESQ_Hackathon/
 
 | Component | Stack |
 | :--- | :--- |
-| **Backend** | Python `>=3.10` (`uv`), FastAPI `0.115.x`, Uvicorn, Pydantic Settings, SQLAlchemy `2.0.x` (asyncio) + `asyncpg` + Alembic, PyJWT + `argon2-cffi`, `python-socketio`, Groq SDK, ElevenLabs SDK, Cloudinary signed uploads |
-| **Web Apps (`hospital/`, `admin/`, `citizen/`)** | React `19`, TypeScript `~6.0`, Vite `^8.3`, Tailwind CSS v4, React Router DOM `^7.18` (Hospital/Admin), TanStack React Query `^5`, Axios, `socket.io-client`, React Hook Form + Zod, Service Worker + Web App Manifest (`citizen/`) |
-| **Ambulance PWA (`ambulance-mobile/`)** | Expo SDK `57`, React Native `0.86`, React `19.2`, TypeScript `~6.0` (strict), Expo Router `~57`, Web PWA (`public/manifest.json`, `public/sw.js`, `+html.tsx`), `socket.io-client`, `expo-location`, `expo-secure-store`, `expo-audio`, `expo-image-picker`, `react-native-webview` |
-| **Containers & Proxy** | Docker multi-stage builds + `nginx:1.27-alpine` (`/api/` & `/socket.io/` proxy) + `docker-compose.yml` |
-| **Testing & Tooling** | Backend: `pytest`, `pytest-asyncio`, `httpx`, `aiosqlite`, `ruff`, `mypy` · Web: `vitest`, Testing Library, `msw` · Mobile: `jest`, `ts-jest`, `eslint` (`eslint-config-expo`) |
+| **Backend** | Python `>=3.10` (`uv`), FastAPI `0.115.x`, Uvicorn, Pydantic Settings, SQLAlchemy `2.0.x` (asyncio) + `asyncpg` + Alembic, PyJWT + `argon2-cffi`, `python-socketio`, Groq SDK, ElevenLabs SDK |
+| **Web Portals (`hospital/`, `admin/`)** | React `19`, TypeScript `~6.0`, Vite `^8.3`, Tailwind CSS v4, React Router DOM `^7.18`, TanStack React Query `^5`, Axios, `socket.io-client`, React Hook Form + Zod |
+| **Mobile Apps (`citizen-mobile/`, `ambulance-mobile/`)** | Expo SDK `58`, React Native `0.88`, React `19.3`, TypeScript `~6.0`, Expo Router, `socket.io-client`, `expo-location`, `expo-secure-store` (plus `expo-audio`, `expo-image-picker`, `react-native-webview` in `ambulance-mobile/`) |
+| **Containers & Proxy** | Docker multi-stage builds, `nginx:1.27-alpine`, Docker Compose (`resq-net` bridge network) |
+| **Testing & Tooling** | Backend: `pytest`, `pytest-asyncio`, `httpx`, `aiosqlite`, `ruff`, `mypy` · Web: `vitest`, Testing Library, `msw` · Ambulance Mobile: `jest`, `ts-jest`, `eslint` |
 
 ---
 
 ## Prerequisites
 
-- **Python `>=3.10`** and **[`uv`](https://docs.astral.sh/uv/)** (or **Docker / Docker Compose**) for `backend/`
-- **Node.js `18+`** and **`npm`** for `hospital/`, `admin/`, `citizen/`, and `ambulance-mobile/`
-- **Expo Go** (optional, physical device) or any modern browser for the **PWA** apps
+- **Docker Desktop** (recommended — runs all 5 services with zero local dependency setup)
+- **For local dev without Docker:**
+  - Python `>=3.10` and [`uv`](https://docs.astral.sh/uv/)
+  - Node.js `18+` and `npm`
+- **For physical phone testing:** [Expo Go](https://expo.dev/go) on your phone, connected to the same Wi-Fi network as your computer.
 
 ---
 
-## Setup & Running Locally
+## Quick Start: Run with Docker Compose
 
-For the complete copy-paste command sheet (local, Docker Compose, plain Docker, testing, and builds), see **[`docs/commands.md`](docs/commands.md)**.
+### 1. Create `backend/.env` (first time only)
 
-### Quick Start with Docker Compose
-```bash
-docker-compose up --build
+**Windows PowerShell:**
+```powershell
+Copy-Item backend\.env.example backend\.env
 ```
-| Service | URL |
+
+**macOS / Linux:**
+```bash
+cp backend/.env.example backend/.env
+```
+
+Fill in your `DATABASE_URL` (see [Database & SSL Setup](#database--ssl-setup-contributors) below).
+
+### 2. Start all 5 services
+
+Setting `EXPO_HOST` to your laptop's Wi-Fi IPv4 address allows the Expo QR codes and backend URL to work on your phone (not just inside Docker's internal network).
+
+**Windows PowerShell:**
+```powershell
+$env:EXPO_HOST = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like '*Wi-Fi*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1 -ExpandProperty IPAddress)
+docker compose up --build -d
+```
+
+**macOS / Linux:**
+```bash
+EXPO_HOST=$(hostname -I | awk '{print $1}') docker compose up --build -d
+```
+
+> **Already built the images?** Skip `--build` for a fast startup:
+> ```powershell
+> docker compose up -d
+> ```
+
+### 3. Open the services
+
+| Service | Address |
 | :--- | :--- |
-| **Backend API** | `http://localhost:8000` (`/docs` for Swagger) |
+| **Backend Swagger Docs** | `http://localhost:8000/docs` |
+| **Backend Health Checks** | `http://localhost:8000/health/live` · `http://localhost:8000/health/ready` |
 | **Hospital ER Portal** | `http://localhost:3001` |
 | **Central Admin Portal** | `http://localhost:3002` |
-| **Citizen SOS PWA** | `http://localhost:3003` |
-| **Ambulance Crew PWA** | `http://localhost:8081` |
+| **Citizen Mobile QR / Logs** | `docker compose logs -f citizen-mobile` |
+| **Ambulance Mobile QR / Logs** | `docker compose logs -f ambulance-mobile` |
 
-For hosted PostgreSQL providers that use a private CA, download the provider CA certificate to `backend/certs/ca.pem`, set `DATABASE_SSL_CA_CERT=/app/certs/ca.pem` in `backend/.env`, then restart the stack. The root Compose file mounts this directory read-only. When running the backend directly on your host, set `DATABASE_SSL_CA_CERT` to the certificate’s host path. TLS certificate and hostname verification remain enabled.
+### 4. Useful Docker Compose commands
 
-### Backend Environment Variables (`backend/.env`)
+```powershell
+docker compose ps                            # Check running containers & health
+docker compose logs -f backend               # Tail backend logs
+docker compose logs -f citizen-mobile        # Show Citizen Expo QR code
+docker compose logs -f ambulance-mobile      # Show Ambulance Expo QR code
+docker compose up -d --force-recreate backend # Reload after editing backend/.env
+docker compose stop                          # Stop containers (keep them)
+docker compose stop hospital                 # Stop a single service
+docker compose down                          # Stop & remove containers and network
+docker compose down --rmi local -v           # Full cleanup (also removes built images/volumes)
+```
+
+---
+
+## Database & SSL Setup (Contributors)
+
+The backend keeps **strict TLS verification enabled** (`ssl.create_default_context` in `backend/app/database.py`). If `http://localhost:8000/health/ready` returns `503` with `SSLCertVerificationError: self-signed certificate in certificate chain`, choose one of the two options below:
+
+### Option A: Shared Hosted PostgreSQL (e.g. Aiven)
+1. Ask the project owner for the provider's **`ca.pem`** CA certificate (it is a public certificate, not a secret).
+2. Save it to:
+   ```text
+   backend/certs/ca.pem
+   ```
+3. Add this line to `backend/.env`:
+   - **With Docker Compose** (`./backend/certs` is mounted read-only to `/app/certs`):
+     ```env
+     DATABASE_SSL_CA_CERT=/app/certs/ca.pem
+     ```
+   - **Without Docker**: use the full local path (e.g. `e:/RESQ/backend/certs/ca.pem`).
+4. Recreate the backend container:
+   ```powershell
+   docker compose up -d --force-recreate backend
+   ```
+
+### Option B: Local PostgreSQL Container (No Cloud Account / No `ca.pem` Needed)
+If you are a contributor and want to test independently without waiting for the shared DB:
+
+1. Start a local Postgres container on the existing `resq-net` network:
+   ```powershell
+   docker run -d --name resq-postgres --network resq-net -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=resq -p 5432:5432 postgres:16-alpine
+   ```
+2. Temporarily set in `backend/.env` (do not commit `.env`):
+   ```env
+   DATABASE_URL=postgresql+asyncpg://postgres:postgres@resq-postgres:5432/resq
+   ```
+3. Recreate backend & run Alembic migrations:
+   ```powershell
+   docker compose up -d --force-recreate backend
+   docker compose exec backend /app/.venv/bin/alembic upgrade head
+   ```
+4. Verify readiness:
+   ```powershell
+   Invoke-RestMethod http://localhost:8000/health/ready   # PowerShell
+   # or: curl http://localhost:8000/health/ready
+   ```
+
+---
+
+## Create Login Credentials
+
+There are **no hardcoded/default passwords** committed to the repository.
+
+Create or reset an **Admin** account once the database is connected:
+
+```powershell
+# Using Docker Compose
+docker compose exec backend /app/.venv/bin/python scripts/create_admin.py --email admin@resq.local --password "StrongPassword123!"
+
+# Or locally (inside backend/)
+uv run python scripts/create_admin.py --email admin@resq.local --password "StrongPassword123!"
+```
+
+- **Admin Portal (`http://localhost:3002`)** — sign in with the email & password created above.
+- **Hospital / Ambulance Crew / Citizen** — register through the UI or via `/api/v1/auth` and `/api/v1/hospitals` in Swagger UI (`http://localhost:8000/docs`).
+
+---
+
+## Run Locally (Without Docker)
+
+Open a separate terminal for each service:
+
+```powershell
+# 1. Backend API (http://localhost:8000/docs)
+cd backend
+Copy-Item .env.example .env      # first time only (Bash: cp .env.example .env)
+uv sync
+uv run uvicorn app.main:app --host 0.0.0.0 --reload
+
+# 2. Hospital ER Portal (http://localhost:3001)
+cd hospital
+npm install
+npm run dev
+
+# 3. Central Admin Portal (http://localhost:3002)
+cd admin
+npm install
+npm run dev
+
+# 4. Citizen Mobile Expo (port 8081 — press 'w' for web)
+cd citizen-mobile
+npm install
+npx expo start --port 8081
+
+# 5. Ambulance Mobile Expo (port 8082 — press 'w' for web)
+cd ambulance-mobile
+# Set EXPO_PUBLIC_API_BASE_URL=http://<YOUR_WIFI_IP>:8000 in ambulance-mobile/.env
+npm install
+npx expo start --port 8082
+```
+
+For plain `docker build` / `docker run` commands without Compose, see [`docs/commands.md`](docs/commands.md).
+
+---
+
+## Environment Variables
+
+### `backend/.env`
 
 | Variable | Description | Default / Example |
 | :--- | :--- | :--- |
-| `APP_NAME`, `APP_VERSION`, `APP_ENV`, `DEBUG`, `LOG_LEVEL`, `API_V1_PREFIX` | Application metadata, logging, and route prefix | `development`, `INFO`, `/api/v1` |
-| `DATABASE_URL` | Async PostgreSQL connection string (`postgresql+asyncpg://...`) | `""` (server starts without DB; `/health/ready` reports DB status) |
-| `DATABASE_SSL_CA_CERT` | Path to the PostgreSQL provider CA certificate used for TLS verification | `/app/certs/ca.pem` in Compose when the provider uses a private CA |
-| `CORS_ORIGINS` | Comma-separated allowed origins | `http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:5173,http://localhost:8081` |
-| `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration | Development key only outside production; production requires a unique key of at least 32 characters, `HS256`, `60` |
+| `APP_NAME`, `APP_VERSION`, `APP_ENV`, `DEBUG`, `LOG_LEVEL`, `API_V1_PREFIX` | App metadata, logging, and route prefix | `development`, `INFO`, `/api/v1` |
+| `DATABASE_URL` | Async PostgreSQL URL (`postgresql+asyncpg://...`) | Required for DB features & login |
+| `DATABASE_SSL_CA_CERT` | Path to DB provider CA certificate (`ca.pem`) | `/app/certs/ca.pem` (Docker) |
+| `CORS_ORIGINS` | Comma-separated allowed frontend origins | `http://localhost:3001,http://localhost:3002,http://localhost:8081,http://localhost:8082` |
+| `JWT_SECRET_KEY`, `JWT_ALGORITHM`, `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT signing & expiration (prod requires unique ≥32-char key) | `HS256`, `60` |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_TRANSCRIPTION_MODEL` | Speech-to-text transcription | `""`, `scribe_v1` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Clinical NLP / SBAR extraction | `""`, `llama-3.3-70b-versatile` |
-| `AI_PROCESSING_ENABLED` | Explicit opt-in to send audio/transcript text to configured external AI providers | `false`; external AI is blocked in production pending governance approval |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `MAX_IMAGE_UPLOAD_BYTES` | Signed patient image uploads | `""`, `10485760` (10 MB) |
-| `AI_REQUEST_TIMEOUT_SECONDS`, `MAX_AUDIO_UPLOAD_BYTES` | AI timeouts & audio upload cap | `30.0`, `26214400` (25 MB) |
+| `AI_PROCESSING_ENABLED` | Explicit opt-in for external AI providers | `false` |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Signed patient image uploads | `""` |
+| `MAX_IMAGE_UPLOAD_BYTES`, `MAX_AUDIO_UPLOAD_BYTES`, `AI_REQUEST_TIMEOUT_SECONDS` | Media upload limits & AI timeout | `10485760`, `26214400`, `30.0` |
 | `HOSPITAL_RESPONSE_TIMEOUT_SECONDS`, `HOSPITAL_MATCH_SEARCH_RADIUS_KM`, `HOSPITAL_MATCH_MAX_CANDIDATES` | Matching & admission timeout tuning | `120`, `50.0`, `3` |
 | `CACHE_DEFAULT_TTL`, `CACHE_MAX_ENTRIES` | In-memory cache settings | `300`, `1000` |
 
+### `ambulance-mobile/.env`
+
+| Variable | Description | Example |
+| :--- | :--- | :--- |
+| `EXPO_PUBLIC_API_BASE_URL` | Backend base URL reachable from your device/emulator | `http://<YOUR_WIFI_IP>:8000` |
+
 ---
 
-## API & Real-Time Events
+## API Endpoints & Real-Time Events
 
 ### REST Endpoints (`backend/app/routers/`)
 - **System**: `GET /`, `GET /robots.txt`, `GET /health/live`, `GET /health/ready`
 - **API v1 (`/api/v1`)**:
   - `/api/v1/auth` — Login, `/me`, `/register-crew`, `/register-citizen`
-  - `/api/v1/hospitals` — Directory, registration, availability, and `/nearby` (`2.5 km`, `5 km`, `10 km` distance bands with ETA)
+  - `/api/v1/hospitals` — Directory, registration, availability, and `/nearby` (distance bands with ETA)
   - `/api/v1/ambulances` — Ambulance units, availability, and GPS telemetry
-  - `/api/v1/emergencies` — Incident reporting, `/public` (rate-limited citizen SOS), `/public/{id}` (non-PII status tracking), `/{id}/media/upload-signature` (Cloudinary signed upload), status updates, AI assistance, and clinical handover
+  - `/api/v1/emergencies` — Incident reporting, `/public` (rate-limited citizen SOS), `/public/{id}` (non-PII tracking), `/{id}/media/upload-signature`, status updates, AI assistance, and clinical handover
   - `/api/v1/hospital-requests` — Admission request dispatch, accept, and decline
   - `/api/v1/admin` — Dashboard metrics, hospital registration approvals, `/ambulances`, `/users`, and `/emergencies`
 
-### Socket.IO Synchronization
-The backend wraps FastAPI with `socketio.ASGIApp` (`app.main:app`) and enforces JWT-validated, role-scoped rooms (`hospital:{id}`, `ambulance:{id}`, `emergency:{id}`, `admin`).
-
+### Socket.IO Events
 | Event | Purpose |
 | :--- | :--- |
 | `emergency.created` | New emergency incident reported |
@@ -208,20 +423,40 @@ The backend wraps FastAPI with `socketio.ASGIApp` (`app.main:app`) and enforces 
 
 ---
 
-## Verification & Testing
+## Testing, Linting & Builds
 
-- **Backend (`backend/`)**:
-  - Lint: `.venv/bin/ruff check .` — `All checks passed!`
-  - Typecheck: `.venv/bin/mypy app` — `Success: no issues found in 40 source files`
-  - Tests: `.venv/bin/pytest -q` — **`118 passed`** (includes `test_new_endpoints.py`)
-- **Hospital (`hospital/`)**:
-  - Tests: `npm test` (`vitest run`) — 6 test files, **`81 passed`**
-  - Build: `npm run build` (`tsc && vite build`) — exited `0` (203 modules)
-- **Admin (`admin/`)**:
-  - Tests: `npm test` (`vitest run`) — 5 test files, **`28 passed`** (includes `adminManagement.test.tsx`)
-  - Build: `npm run build` (`tsc && vite build`) — exited `0` (202 modules)
-- **Citizen PWA (`citizen/`)**:
-  - Build: `npm run build` (`tsc && vite build`) — exited `0` (16 modules)
-- **Ambulance Crew PWA (`ambulance-mobile/`)**:
-  - Tests: `npm test` (`jest`) — 4 suites, **`14 passed`**
-  - Typecheck: `npm run typecheck` (`tsc --noEmit`) — exited `0`
+```powershell
+# Backend (backend/)
+uv run ruff check .
+uv run mypy app
+uv run pytest -q
+
+# Hospital Portal (hospital/)
+npm test
+npm run build
+
+# Admin Portal (admin/)
+npm test
+npm run build
+
+# Ambulance Mobile (ambulance-mobile/)
+npm test
+npm run typecheck
+npm run lint
+
+# Citizen Mobile (citizen-mobile/)
+npm run typecheck
+```
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| `failed to read backend/.env: unexpected character "`"` | Markdown code fences (```` ``` ````) pasted into `.env` | Remove the ```` ``` ```` lines from the top/bottom of `backend/.env` |
+| First variable in `.env` ignored on Windows | PowerShell 5.1 `Set-Content -Encoding utf8` adds a UTF-8 BOM | Save `backend/.env` as UTF-8 **without BOM** (e.g., VS Code status bar → "Save with Encoding") |
+| `GET /health/ready` returns `503` / `SSLCertVerificationError` | Missing CA cert for hosted PostgreSQL (e.g., Aiven) | Add `backend/certs/ca.pem` + `DATABASE_SSL_CA_CERT=/app/certs/ca.pem`, or use [Option B (Local Postgres)](#option-b-local-postgresql-container-no-cloud-account--no-capem-needed) |
+| Changes in `backend/.env` didn't take effect | `docker compose restart` does not reload `env_file` | Run `docker compose up -d --force-recreate backend` |
+| Mobile app can't reach backend on phone | Stale IP in `EXPO_HOST` or `ambulance-mobile/.env` | Check your current Wi-Fi IP (`ipconfig`), update `EXPO_PUBLIC_API_BASE_URL`, and pass `$env:EXPO_HOST` |
+| Docker Desktop pipe error (`dockerDesktopLinuxEngine`) | Docker Desktop isn't running | Open Docker Desktop and wait until the engine is ready |
